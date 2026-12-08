@@ -29,6 +29,22 @@
 # Models marked "unverified" have correct files (checked on HF) but were not benchmarked on kllm.
 
 models:
+  qwen4-35b-a3b-cyber:                      # Colab default: one L4 (22.5 GB, sm_89), proven on Colab before kllm ran it
+    hf: sergiogmn/Qwen4-35B-A3B-Cyber-GGUF  # rank-2 refusal edit of stock Qwen4, dense weights kept at Q8_0
+    quant: Q3_K_M
+    file: Qwen4-35B-A3B-Cyber-Q3_K_M.gguf
+    vram_gb: 18
+    ctx: 98304
+    # b12977 is llama.cpp v1.1.1: the Qwen4 arch and --lazy-mode/-ot arrived there.
+    llamacpp_build: b12977
+    # The 28.6 GB file holds an 11.5 GB n-gram table; -ot keeps it in host RAM, leaving 17.1 GB of weights on the
+    # L4. Q3_K_M is the tier that leaves room for the KV cache (IQ4_XS would leave 2.1 GB). --lazy-mode must stay
+    # off: "on" streams table rows from Colab's network-backed /content per token (3.3 vs 58.9 tok/s measured).
+    # One GPU: no -sm tensor. No MTP speculation: this GGUF ships without the nextn head tensors.
+    args: ["--load-mode", "mmap", "--lazy-mode", "off", "-ot", "per_layer_token_embd=CPU",
+           "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-ram", "8192"]
+    desc: "Qwen4 35B A3B Cyber (Q3_K_M) for a single Colab L4: 96K context, n-gram table in host RAM."
+    tags: [colab, l4, thinking, abliterated, q3]
   qwen3.8-27b:                              # Official clean raw Qwen3.8-27B dense foundation model (thinking)
     hf: sigmanih/Qwen-Qwen3.8-27B-GGUF-Q4_K_M
     quant: Q4_K_M

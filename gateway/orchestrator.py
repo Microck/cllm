@@ -1,7 +1,7 @@
 """Launch, rotate, and supervise the Kaggle-hosted llama-server backends."""
 import base64
 import json, time, secrets, shutil, datetime, urllib.request
-from . import common, kaggle, rendezvous, media
+from . import colab, common, kaggle, rendezvous, media
 
 KROOT = common.data_path("kernel")
 BUILD_ROOT = common.ROOT / "state" / "builds"
@@ -11,10 +11,40 @@ def _now(): return int(time.time())
 def _ts(t): return datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S")
 
 def account_user(cfg, name):
+    """Kaggle username of an account; None for providers without one (Colab)."""
     for a in cfg["accounts"]:
         if a["name"] == name:
-            return a["user"]
+            return a.get("user")
     raise KeyError(name)
+
+# ---- runtime provider boundary ------------------------------------------------------------------
+# Everything provider-specific about a launch is these three calls. The rendered kernel, rendezvous, the tunnel,
+# the relay and the supervisor's policy are shared: a Colab session runs the same kernel a Kaggle push does.
+KERNEL_WORKDIR = {"kaggle": "/kaggle/working", "colab": colab.WORKDIR}
+
+def start_kernel(cfg, account, bdir):
+    """Start the rendered kernel in bdir on the account's provider. Returns (ok, message, record fields)."""
+    acct = kaggle.account_cfg(account, cfg)
+    if common.account_provider(account, cfg) == "colab":
+        return colab.start(acct, bdir / "server_kernel.py", common.ROOT / "logs" / f"colab-{account}.log")
+    ok, msg = kaggle.push_kernel(account, str(bdir))
+    return ok, msg, {}
+
+def kernel_status(cfg, record):
+    """RUNNING / QUEUED / COMPLETE / ERROR / CANCELED / UNKNOWN for a launch or backend record."""
+    account = record["account"]
+    if common.account_provider(account, cfg) == "colab":
+        return colab.status(kaggle.account_cfg(account, cfg), record)
+    return kaggle.kernel_status(account, record.get("kernel_ref") or "")
+
+def free_kernel(cfg, record):
+    """Hard-stop the record's kernel so it stops using GPU time. Returns a short log message."""
+    account = record["account"]
+    if common.account_provider(account, cfg) == "colab":
+        return colab.stop(kaggle.account_cfg(account, cfg), record)
+    ref = record.get("kernel_ref") or f"{account_user(cfg, account)}/{cfg.get('kernel_slug', 'kllm-server')}"
+    rc, out = kaggle.delete_kernel(account, ref)
+    return f"delete {'ok' if 'deleted successfully' in out.lower() else out.strip()[:80]}"
 
 def pick_next_account(cfg, state, skip=()):
     """Round-robin over the account pool, skipping any in `skip`."""
@@ -38,6 +68,7 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
                   build_only=False, stage_idx=None, stages=None):
     """Write a per-account build dir containing server_kernel.py + kernel-metadata.json."""
     user = account_user(cfg, account)
+    provider = common.account_provider(account, cfg)
     # Per-account decorrelation overrides (inert unless set on the account entry):
     # distinct slug/title and per-account shared identifiers so no two accounts'
     # kernels carry the same correlation strings.
@@ -80,6 +111,7 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
         "llamacpp_repo": model.get("llamacpp_repo") or cfg.get("llamacpp_repo", "https://github.com/ggml-org/llama.cpp"),
         "prefer_cached_binary": model.get("prefer_cached_binary", False),
         "port": 8000,
+        "workdir": KERNEL_WORKDIR[provider],
         "build_only": build_only,
         # pluggable runtime (llama.cpp text models by default; diffusers for image/video; swarm for distributed MoE)
         "runtime": media.runtime(model),
@@ -119,6 +151,8 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
     tmpl = (KROOT / "server_kernel.tmpl.py").read_text(encoding="utf-8")
     code = tmpl.replace("__KLLM_CONFIG_JSON__", json.dumps(kcfg))
     (bdir / "server_kernel.py").write_text(code, encoding="utf-8")
+    if provider != "kaggle":
+        return bdir, None                   # the provider names the run itself (Colab: its session)
 
     meta = (KROOT / "kernel-metadata.tmpl.json").read_text(encoding="utf-8")
     ds = ", ".join(json.dumps(d) for d in (dataset_sources or []))
@@ -255,10 +289,10 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
         bdir, ref = render_kernel(cfg, account, model, api_key, session_seconds, ds_sources,
                                   stage_idx=stage_idx, stages=stages)
         since = _now() - 5
-        log(f"[{account}] pushing {ref}  model={model['key']} ({media.model_id(model)})"
+        log(f"[{account}] starting {ref or 'a Colab session'}  model={model['key']} ({media.model_id(model)})"
             + (f"  +cache {cache_ds}" if cache_ds else "")
             + (f"  stage={stage_idx}/{stages}" if stage_idx is not None else ""))
-        ok, msg = kaggle.push_kernel(account, str(bdir))
+        ok, msg, started = start_kernel(cfg, account, bdir)
     except BaseException:
         release()                                   # never leave a reservation blocking the account
         raise
@@ -278,14 +312,14 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
         })
         log(f"[{account}] push failed: {msg}")
         return None
-    log(f"[{account}] pushed: {msg}")
+    log(f"[{account}] started: {msg}")
     try:
         rendezvous.publish_control(cfg, account, "run")
     except Exception:
         pass
 
     pending = {
-        "account": account, "user": account_user(cfg, account), "kernel_ref": ref,
+        "account": account, "user": account_user(cfg, account), "kernel_ref": ref, **started,
         "model": media.model_id(model), "model_key": model["key"],
         "ctx": model.get("ctx"), "api_key": api_key, "url": None,
         "started": _now(), "since": since, "session_seconds": session_seconds,
@@ -403,6 +437,8 @@ def build_cache(account=None, log=print, model_key=None):
             return None
     else:
         _, account = pick_next_account(cfg, s)
+    if common.account_provider(account, cfg) != "kaggle":
+        log(f"[{account}] build-cache stores binaries in a Kaggle dataset: pick a Kaggle account"); return None
     user = account_user(cfg, account)
     mkey = model_key or cfg["default_model"]
     model = common.resolve_model(mkey)
@@ -493,13 +529,11 @@ def scale(count, model_key=None, log=print):
     log(f"pool ready: {ready}  (failed: {[a for a in chosen if a not in ready]})")
     return ready
 
-def _free_account(cfg, account, log, kernel_ref=None):
-    """Stop a running kernel on one account: graceful (gist control) + hard (delete frees
-    the GPU slot immediately, since Kaggle has no cancel)."""
+def _free_account(cfg, account, log, record=None):
+    """Stop a running kernel on one account: graceful (rendezvous control) + hard (Kaggle: delete frees the GPU slot
+    immediately, since Kaggle has no cancel; Colab: stop the session)."""
     publish_stop(account)                      # graceful: kernel closes tunnel and exits
-    ref = kernel_ref or f"{account_user(cfg, account)}/{cfg.get('kernel_slug', 'kllm-server')}"
-    rc, out = kaggle.delete_kernel(account, ref)
-    log(f"[{account}] stop: graceful sent; delete {'ok' if 'deleted successfully' in out.lower() else out.strip()[:80]}")
+    log(f"[{account}] stop: graceful sent; {free_kernel(cfg, dict(record or {}, account=account))}")
 
 def stop(account=None, log=print):
     """Stop a backend (or all) and free its Kaggle GPU slot. Drops it from routing too."""
@@ -512,13 +546,13 @@ def stop(account=None, log=print):
         except Exception:
             pass
 
-    ref_map = {}
+    records = {}
     for b in s.get("backends", []):
         if b.get("account") and b.get("kernel_ref"):
-            ref_map[b["account"]] = b["kernel_ref"]
+            records[b["account"]] = b
     for a, p in (s.get("pending") or {}).items():
         if isinstance(p, dict) and p.get("kernel_ref"):
-            ref_map[a] = p["kernel_ref"]
+            records[a] = p
 
     accounts = ([account] if account else
                 list({b["account"] for b in s.get("backends", [])} | set(s.get("pending", {}).keys())))
@@ -532,7 +566,7 @@ def stop(account=None, log=print):
     # Free accounts in parallel so stopping all backends finishes in seconds
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(accounts))) as ex:
-        futures = {ex.submit(_free_account, cfg, acct, log, ref_map.get(acct)): acct for acct in accounts}
+        futures = {ex.submit(_free_account, cfg, acct, log, records.get(acct)): acct for acct in accounts}
         for f in concurrent.futures.as_completed(futures):
             try:
                 f.result()

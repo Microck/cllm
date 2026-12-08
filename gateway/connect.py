@@ -159,10 +159,12 @@ def _mcp_stdio():
 
 
 def _opencode_provider(relay):
-    return {"npm": "@ai-sdk/openai-compatible", "name": "kllm (Kaggle GPU)",
+    # One provider whatever the runtime (Colab or Kaggle) and however opencode itself is launched: the relay hides
+    # where the GPU is. The limit is the default model's window so opencode compacts before the server overflows.
+    return {"npm": "@ai-sdk/openai-compatible", "name": "kllm (cloud GPU)",
             "options": {"baseURL": f"{relay}/v1", "apiKey": "sk-kllm-local", "timeout": 1800000},
             "models": {"kllm": {"name": "kllm (whatever the pool serves)", "tool_call": True, "reasoning": True,
-                                "limit": {"context": 262144, "output": 32768}}}}
+                                "limit": {"context": _default_ctx(), "output": 32768}}}}
 
 
 QWEN_KEY_ENV = "KLLM_API_KEY"       # Qwen Code reads a provider's key from this variable (set in ~/.qwen/.env)

@@ -37,6 +37,16 @@ def test_accounts_in_cooldown_or_low_quota_are_skipped():
     acts = run(stats=stats, quota=quota, dem=demand({"big": {"waiting": 1}}))
     assert acts[0][2] in ("kg3", "kg4")
 
+def test_colab_accounts_are_not_quota_gated_and_rank_before_kaggle():
+    """Colab accounts have no Kaggle weekly quota (absent from quota_left_h): never skipped for it, and picked
+    before Kaggle accounts, which are the overflow."""
+    acts = plan(NOW, CFG, REG, "big", [], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+                demand({"big": {"waiting": 1}}))
+    assert acts == [("launch", "big", "colab", "demand")]
+    acts = plan(NOW, CFG, REG, "big", [be("colab")], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+                demand({"big": {"waiting": 1, "sessions": 9}}))
+    assert ("launch", "big", "kg1") in [a[:3] for a in acts]
+
 def test_queued_launch_gets_hedged_but_kept():
     pending = {"kg1": {"model_key": "big", "started": NOW - 300}}       # no boot after 5 min
     acts = run(pending=pending, dem=demand({"big": {"waiting": 1}}))

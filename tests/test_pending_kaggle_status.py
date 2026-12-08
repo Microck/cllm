@@ -17,7 +17,7 @@ def test_kernel_error_marks_pending_failed(monkeypatch):
     calls = []
     monkeypatch.setattr(sup, "_fail", lambda a, why, minutes=None: calls.append(("fail", a)))
     monkeypatch.setattr(sup, "_stop", lambda a, reason, queued=False: calls.append(("stop", a)))
-    monkeypatch.setattr(supervisor.kaggle, "kernel_status",
+    monkeypatch.setattr(supervisor.orch.kaggle, "kernel_status",
                         lambda a, r: {"kg3": "ERROR", "kg4": "ERROR", "kg5": "RUNNING"}[a])
     now = time.time()
     state = {"pending": {
@@ -39,7 +39,7 @@ def test_kernel_status_is_rate_limited(monkeypatch):
         n["calls"] += 1
         return "QUEUED"
 
-    monkeypatch.setattr(supervisor.kaggle, "kernel_status", fake_status)
+    monkeypatch.setattr(supervisor.orch.kaggle, "kernel_status", fake_status)
     p = {"account": "kg3", "kernel_ref": "u/r"}
     assert sup._pending_kernel_status(p) == "QUEUED"
     assert sup._pending_kernel_status(p) == "QUEUED"        # cached: no second Kaggle call
@@ -55,7 +55,7 @@ def test_kernel_status_api_error_never_fails_a_launch(monkeypatch):
     def boom(a, r):
         raise RuntimeError("Kaggle API down")
 
-    monkeypatch.setattr(supervisor.kaggle, "kernel_status", boom)
+    monkeypatch.setattr(supervisor.orch.kaggle, "kernel_status", boom)
     now = time.time()
     state = {"pending": {
         "kg3": {"account": "kg3", "started": now - 400, "since": now - 400, "model_key": "m", "kernel_ref": "u/r"},

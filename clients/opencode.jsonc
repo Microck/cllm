@@ -26,6 +26,12 @@
         },
 
         // --- Method A Clean Foundation Models (Dual Tesla T4) ---
+        "qwen4-35b-a3b-cyber": {
+          "name": "Qwen4 35B A3B Cyber (Colab L4, thinking, 96K)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 98304, "output": 8192 }
+        },
         "qwen3.8-27b": {
           "name": "Qwen3.8 27B (thinking, 128K)",
           "tool_call": true,

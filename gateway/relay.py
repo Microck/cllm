@@ -394,10 +394,13 @@ async def admin_state():
         "autoscale": scheduler.settings(cfg),
         "scheduler_log": ((s.get("scheduler") or {}).get("log") or [])[-12:],
         "demand": (await relay_demand()),
-        "accounts": [{"name": a["name"], "user": a["user"], "busy": a["name"] in busy,
+        "accounts": [{"name": a["name"], "user": a.get("user"), "provider": common.account_provider(a["name"], cfg),
+                      "busy": a["name"] in busy,
                       "stats": (s.get("accounts") or {}).get(a["name"], {}),
                       "quota_used_h": round(common.quota_used(a["name"], s) / 3600, 1),
-                      "quota_limit_h": round(common.quota_total(a["name"], s) / 3600, 1)} for a in cfg["accounts"]],
+                      # Colab bills compute units, not Kaggle's weekly hours: no limit to show
+                      "quota_limit_h": round(common.quota_total(a["name"], s) / 3600, 1)
+                      if common.kaggle_metered(a["name"], cfg) else None} for a in cfg["accounts"]],
         "models": [{"key": k, "hf": m.get("hf", ""), "quant": m.get("quant"), "vram_gb": m.get("vram_gb"),
                     "ctx": m.get("ctx"), "desc": m.get("desc", ""), "tags": m.get("tags", []),
                     "kind": media.kind(m), "runtime": media.runtime(m)}

@@ -24,6 +24,9 @@ RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" (text models) | "
 PORT = CFG.get("port", 8000)          # what the tunnel exposes (keep-alive proxy)
 LLAMA_PORT = PORT + 1                  # the model server itself (llama-server or diffusers), local only
 T0 = time.time()
+# Writable work dir of the provider: Kaggle's output dir, or /content/kllm on a Colab session (the Colab runner
+# creates it before it copies this file there).
+WORK = CFG["workdir"]
 
 def log(*a):
     print(f"[{int(time.time()-T0):5d}s]", *a, flush=True)
@@ -229,6 +232,7 @@ def _set_libpath(root):
     import glob as _g
     dirs = {os.path.dirname(so) for so in _g.glob(root + "/**/*.so*", recursive=True)}
     dirs.add("/usr/local/nvidia/lib64")          # the GPU driver (libcuda.so.1) lives here on Kaggle
+    dirs.add("/usr/lib64-nvidia")                # ... and here on Colab (an SSH shell does not inherit its LD_LIBRARY_PATH)
     os.environ["LD_LIBRARY_PATH"] = ":".join(d for d in dirs if d) + ":" + os.environ.get("LD_LIBRARY_PATH", "")
 
 def download_prebuilt():
@@ -237,7 +241,7 @@ def download_prebuilt():
     import tarfile, urllib.request
     tag = CFG.get("llamacpp_build", "b11425")
     cuda = CFG.get("cuda_ver", "12.8")
-    root = "/kaggle/working/llamacpp"
+    root = WORK + "/llamacpp"
     os.makedirs(root, exist_ok=True)
     for name in (f"cudart-llama-{tag}-bin-ubuntu-cuda-{cuda}-x64.tar.gz",
                  f"llama-{tag}-bin-ubuntu-cuda-{cuda}-x64.tar.gz"):
@@ -329,7 +333,7 @@ def build_llamacpp():
         raise
     binpath = f"{src}/build/bin/llama-server"
     # Stage binaries + shared libs so the orchestrator can snapshot them into a cache dataset.
-    cache = "/kaggle/working/llamacpp-bin"
+    cache = WORK + "/llamacpp-bin"
     os.makedirs(cache, exist_ok=True)
     for f in glob.glob(f"{src}/build/bin/*"):
         try: shutil.copy2(f, cache)
@@ -381,7 +385,7 @@ def get_server_binary():
 # 2. cloudflared
 # --------------------------------------------------------------------------
 def get_cloudflared():
-    dst = "/kaggle/working/cloudflared"
+    dst = WORK + "/cloudflared"
     if not os.path.isfile(dst):
         sh(f"wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/"
            f"cloudflared-linux-amd64 -O {dst}")
@@ -671,7 +675,7 @@ def _net_bps():
 
 def _disk():
     out = {}
-    for path in ("/kaggle/working", "/tmp"):
+    for path in (WORK, "/tmp"):
         try:
             u = shutil.disk_usage(path)
             out[path] = {"used": u.used, "total": u.total}
@@ -770,7 +774,7 @@ def _telemetry_sample():
     return s
 
 def _telemetry_loop():
-    path = "/kaggle/working/telemetry.jsonl"
+    path = WORK + "/telemetry.jsonl"
     try:
         fh = open(path, "a")
     except Exception:
@@ -807,7 +811,7 @@ def _serve_local(handler):
     elif u.path == "/__kllm/log":
         n = min(int((q.get("n") or ["200"])[0]), 5000)
         pat = re.compile((q.get("grep") or [""])[0]) if q.get("grep") else None
-        lines = (_readf("/kaggle/working/llama-server.log") or "").splitlines()
+        lines = (_readf(WORK + "/llama-server.log") or "").splitlines()
         if pat:
             lines = [l for l in lines if pat.search(l)]
         body, code = json.dumps({"lines": lines[-n:], "total": len(lines)}).encode(), 200
@@ -2233,7 +2237,7 @@ def start_fastvideo():
                 "offload": {"dit": True, "vae": False, "text_encoder": True, "pin_cpu_memory": True},
             },
         },
-        "server": {"host": "127.0.0.1", "port": fv_port, "output_dir": "/kaggle/working/fastvideo_out",
+        "server": {"host": "127.0.0.1", "port": fv_port, "output_dir": WORK + "/fastvideo_out",
                    "served_model_name": (CFG.get("model_key") or model_id)},
         "default_request": {"sampling": {
             "height": int(str(o.get("size", "704x1280")).split("x")[-1]) if "x" in str(o.get("size", "")) else 704,
@@ -2821,7 +2825,7 @@ class SwarmTransformerShard:
             _safe_log(f"Stage {self.stage_idx}: found local index {idx_path}")
         else:
             import tempfile
-            candidates = ["/kaggle/working/weights", os.path.expanduser("~/.cache/kllm/weights"), os.path.join(tempfile.gettempdir(), "kllm_weights")]
+            candidates = [WORK + "/weights", os.path.expanduser("~/.cache/kllm/weights"), os.path.join(tempfile.gettempdir(), "kllm_weights")]
             base_dir = None
             for cand in candidates:
                 try:
@@ -4254,7 +4258,7 @@ def wait_health(port, timeout, proc=None):
 TUNNEL = {"proc": None, "url": None, "proto": "quic", "born": 0.0, "restarts": 0}
 
 def start_tunnel(cf, port, proto="quic"):
-    logf = open("/kaggle/working/cloudflared.log", "a")
+    logf = open(WORK + "/cloudflared.log", "a")
     # QUIC (UDP) by default with aggressive keep-alive heartbeats; http2 (TCP) is the alternate path the
     # watchdog switches to when the QUIC connection stalls (independent failure modes).
     cmd = [
@@ -4267,7 +4271,7 @@ def start_tunnel(cf, port, proto="quic"):
     ]
     mark = 0
     try:
-        mark = os.path.getsize("/kaggle/working/cloudflared.log")      # only look at output of THIS process
+        mark = os.path.getsize(WORK + "/cloudflared.log")      # only look at output of THIS process
     except Exception:
         pass
     p = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT)
@@ -4279,7 +4283,7 @@ def start_tunnel(cf, port, proto="quic"):
         if p.poll() is not None:
             break
         try:
-            with open("/kaggle/working/cloudflared.log") as f:
+            with open(WORK + "/cloudflared.log") as f:
                 f.seek(mark); txt = f.read()
             m = pat.search(txt)
             if m:
@@ -4308,7 +4312,7 @@ def find_cached_draft_file(filename):
     for p in glob.glob(f"/kaggle/input/**/{basename}", recursive=True):
         if os.path.isfile(p):
             return p
-    for p in glob.glob(f"/kaggle/working/**/{basename}", recursive=True):
+    for p in glob.glob(f"{WORK}/**/{basename}", recursive=True):
         if os.path.isfile(p):
             return p
     return None
@@ -4316,7 +4320,7 @@ def find_cached_draft_file(filename):
 def download_draft_model(repo, filename, dst=None):
     """Download a draft GGUF file from Hugging Face if not already present."""
     if not dst:
-        dst = f"/kaggle/working/{os.path.basename(filename)}"
+        dst = f"{WORK}/{os.path.basename(filename)}"
     if os.path.isfile(dst) and os.path.getsize(dst) > 0:
         return dst
     if os.environ.get("PYTEST_CURRENT_TEST") and not os.path.exists("/kaggle"):
@@ -4457,7 +4461,7 @@ def _download_watch(srv):
 
 def _spawn_llama(args):
     """Start llama-server with its log in /kaggle/working and a download-progress watcher."""
-    srvlog = open("/kaggle/working/llama-server.log", "w")
+    srvlog = open(WORK + "/llama-server.log", "w")
     srv = subprocess.Popen(args, stdout=srvlog, stderr=subprocess.STDOUT)
     threading.Thread(target=_download_watch, args=(srv,), daemon=True).start()
     return srv
@@ -4465,7 +4469,7 @@ def _spawn_llama(args):
 
 def _server_tail(lines=25):
     try:
-        return "".join(open("/kaggle/working/llama-server.log").readlines()[-lines:])
+        return "".join(open(WORK + "/llama-server.log").readlines()[-lines:])
     except Exception:
         return ""
 
@@ -4675,7 +4679,7 @@ def main():
             except Exception:
                 _slim = {}
             ntfy("died", note=f"{RUNTIME} exited" if RUNTIME != "llama.cpp" else "llama-server exited",
-                 rc=getattr(srv, "returncode", None), tail=tail("/kaggle/working/llama-server.log", 25)[-1800:], last_telemetry=_slim)
+                 rc=getattr(srv, "returncode", None), tail=tail(WORK + "/llama-server.log", 25)[-1800:], last_telemetry=_slim)
             log("model server died"); break
         # end-to-end watchdog: the cloudflared PROCESS can stay alive while its edge connection is dead
         # (QUIC stall, edge restart). Probe the public URL; after 3 consecutive failures replace the

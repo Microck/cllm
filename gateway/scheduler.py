@@ -385,7 +385,7 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
     pending  : {account: {model_key, started, boot_at?, phase?}}
     accounts : [names] in config order
     stats    : {account: {cooldown_until, ready_ewma_s, queue_ewma_s, fails}}
-    quota_left_h : {account: hours of weekly GPU quota left}
+    quota_left_h : {account: hours of weekly GPU quota left}, Kaggle accounts only (Colab is not quota-metered)
     demand   : relay snapshot {"models": {mk: {sessions, waiting}}, "backends": {"kaggle:acct": {inflight, sessions, idle_s}}}
                or None when the relay is unreachable (then nothing is retired for idleness)
     healthy  : {account: bool}; unhealthy backends are not counted as capacity
@@ -442,10 +442,12 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
         for a in accounts:
             st = stats.get(a) or {}
             if a in busy or a in off or now < st.get("cooldown_until", 0) \
-                    or quota_left_h.get(a, 0) < s["min_quota_hours"]:
+                    or quota_left_h.get(a, math.inf) < s["min_quota_hours"]:
                 continue
             out.append(a)
-        return sorted(out, key=lambda a: -account_score(a, stats, quota_left_h.get(a, 0)))
+        # Accounts missing from quota_left_h are not Kaggle-metered (Colab). They come first: Colab is the
+        # recommended runtime and Kaggle accounts are the overflow; within each group the ranking decides.
+        return sorted(out, key=lambda a: (a in quota_left_h, -account_score(a, stats, quota_left_h.get(a, 0))))
 
     models = set(dmodels) | {b["model_key"] for b in backends} | {p["model_key"] for p in pending.values()}
     if s["min_backends"]:

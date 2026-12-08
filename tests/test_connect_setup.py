@@ -34,6 +34,16 @@ def test_opencode_provider_and_mcp_keep_comments_and_undo(home):
     assert cfg.read_text(encoding="utf-8") == original
 
 
+def test_opencode_limit_follows_the_default_models_context(home, monkeypatch):
+    """OpenCode compacts against the provider's context limit: with Colab's 96K default model, a hard-coded 256K
+    limit would let a transcript outgrow the server window instead of compacting."""
+    monkeypatch.setattr(connect, "_default_ctx", lambda: 98304)
+    connect.setup("opencode", "models", "http://127.0.0.1:8080")
+    cfg = home / ".config" / "opencode" / "opencode.jsonc"
+    data = json.loads(connect._strip_jsonc(cfg.read_text(encoding="utf-8")))
+    assert data["provider"]["kllm"]["models"]["kllm"]["limit"]["context"] == 98304
+
+
 def test_antigravity_mcp_merges_and_undo_restores(home):
     p = home / ".gemini" / "antigravity-cli" / "mcp.json"
     p.parent.mkdir(parents=True)

@@ -1,5 +1,5 @@
-"""`kllm init`: create config.yaml (from config.example.yaml), accounts, the rendezvous secret (optional gist) and a
-gateway key, and check prerequisites. Never launches a Kaggle kernel (no GPU quota is used)."""
+"""`kllm init`: create config.yaml (from config.example.yaml), the runtime provider and accounts, the rendezvous
+secret (optional gist) and a gateway key, and check prerequisites. Never launches a GPU session (no quota is used)."""
 import getpass, importlib.util, json, re, secrets, shutil, sys, pathlib, urllib.request, urllib.error
 from . import common, rendezvous
 
@@ -20,8 +20,11 @@ def _reachable(url, timeout=5):
         return False
 
 
-def prerequisites(network=True):
-    """[(name, ok, detail, fix)] — python version, kaggle CLI, network, optional claude."""
+COLAB_MODEL = "qwen4-35b-a3b-cyber"       # default model when Colab (one L4) is the primary runtime
+
+
+def prerequisites(network=True, provider="colab"):
+    """[(name, ok, detail, fix)] — python version, colab / kaggle CLI, network, optional claude."""
     out = []
     v = sys.version_info
     out.append(("python >= 3.10", v >= (3, 10), f"{v.major}.{v.minor}.{v.micro}", "install Python 3.10+"))
@@ -34,6 +37,10 @@ def prerequisites(network=True):
     have = bool(importlib.util.find_spec("kaggle")) or bool(cmd and len(cmd) == 1)
     out.append(("kaggle CLI", have, " ".join(cmd[:1]) if have and cmd else "not found",
                 "pip install kaggle   (or: pipx install kllm-gateway / uv tool install kllm-gateway, which pulls it in)"))
+    colab_cli = shutil.which("colab")
+    out.append(("colab CLI" if provider == "colab" else "colab CLI (optional)", bool(colab_cli),
+                colab_cli or "not found",
+                "uv tool install google-colab-cli, then sign in once with `colab new` (or use --colab-auth adc)"))
     if network:
         out.append(("network: ntfy.sh", _reachable("https://ntfy.sh/v1/health"), "",
                     "kernels report their URL through ntfy.sh (set ntfy_server for your own); check your connection/proxy"))
@@ -60,7 +67,7 @@ def _set(txt, key, value):
 
 
 def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=None, api_key=None,
-                  rendezvous_secret=None):
+                  rendezvous_secret=None, default_model=None):
     """Fill config.example.yaml text. accounts: [{name, user, kaggle_json}], keeping all comments.
     accounts == [] writes an empty list (a starter config: the panel's welcome page adds the first account)."""
     txt = example
@@ -70,7 +77,8 @@ def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=No
         lines = []
         for a in accounts:
             lines.append("  - {" + ", ".join(f"{k}: {json.dumps(str(a[k]))}" for k in
-                         ("name", "user", "kaggle_json", "access_token", "kaggle_home") if a.get(k)) + "}")
+                         ("name", "provider", "auth", "user", "kaggle_json", "access_token", "kaggle_home")
+                         if a.get(k)) + "}")
         block = "accounts:\n" + "\n".join(lines) + "\n"
         txt, n = re.subn(r"^accounts:\n(?:[ \t]+.*\n|[ \t]*\n)*?(?=^\S|\Z)", lambda m: block + "\n", txt, count=1, flags=re.M)
         if not n:
@@ -79,7 +87,8 @@ def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=No
     txt = re.sub(r"^kaggle_bin:.*$", "# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to kllm / on PATH",
                  txt, flags=re.M)
     for k, v in (("gist_id", gist_id), ("gist_user", gist_user), ("gist_token", gist_token),
-                 ("gateway_api_key", api_key), ("rendezvous_secret", rendezvous_secret)):
+                 ("gateway_api_key", api_key), ("rendezvous_secret", rendezvous_secret),
+                 ("default_model", default_model)):
         if v:
             txt = _set(txt, k, v)
     if gist_id and gist_token:
@@ -209,7 +218,8 @@ def migrate_local_fallback(cfg_path):
 
 
 def ensure_config(root=None, log=print, allow_empty=False):
-    """Create config.yaml without questions when it is missing (first `kllm` command), and fill in
+    """Create config.yaml without questions when it is missing (first `kllm` command) from the Kaggle credentials
+    already on this machine (`kllm init` is where the runtime is chosen), and fill in
     rendezvous_secret when an older config lacks it. Returns True when a usable config exists.
     With no Kaggle credentials on this machine: allow_empty=True writes a starter config with no accounts
     (the panel's welcome page adds one); otherwise it explains the one step and returns False."""
@@ -233,28 +243,51 @@ def ensure_config(root=None, log=print, allow_empty=False):
     acct = detect_account(root, log=log)
     if not acct:
         if allow_empty:
-            run_init(root=root, accounts=[], network=False, log=lambda *a: None, allow_empty=True)
+            run_init(root=root, accounts=[], network=False, log=lambda *a: None, allow_empty=True, provider="kaggle")
             log(f"kllm: first run: wrote {cfg_path} (no Kaggle account yet: add one on the setup page)")
             return True
         log(NO_KAGGLE_HELP)
         return False
     log(f"kllm: first run: using Kaggle account {acct['user']} ({acct.get('kaggle_json') or acct.get('access_token')})")
-    run_init(root=root, accounts=[acct], network=False, log=lambda *a: None)
+    run_init(root=root, accounts=[acct], network=False, log=lambda *a: None, provider="kaggle")
     log(f"kllm: wrote {cfg_path}")
     return True
 
 
 # ---- the wizard ------------------------------------------------------------------------
+def colab_account(auth="oauth2"):
+    """The accounts entry for a Colab runtime: the colab CLI holds the sign-in, so there is nothing else to store."""
+    return {"name": "colab", "provider": "colab", "auth": auth}
+
+
+def ask_provider(ask, log):
+    """The setup picker's runtime question. Colab is the recommended default; Kaggle stays selectable."""
+    log("\n== Runtime ==\n"
+        "  1) Colab   one L4 GPU (24 GB) through the colab CLI; uses your Colab compute units (recommended)\n"
+        "  2) Kaggle  two T4 GPUs (2x15 GB), free 30 h per week per phone-verified account")
+    while True:
+        a = ask("Runtime [1]: ").strip().lower()
+        if a in ("", "1", "colab"):
+            return "colab"
+        if a in ("2", "kaggle"):
+            return "kaggle"
+        log("  answer 1 (Colab) or 2 (Kaggle)")
+
+
 def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=None, no_gist=False,
              api_key=None, force=False, interactive=False, network=True, log=print,
-             ask=input, ask_secret=getpass.getpass, allow_empty=False):
-    """Create <root>/config.yaml. Returns a summary dict. `accounts`: list of specs (see parse_account)."""
+             ask=input, ask_secret=getpass.getpass, allow_empty=False, provider="colab", colab_auth="oauth2"):
+    """Create <root>/config.yaml. Returns a summary dict.
+    `provider`: the primary runtime, colab (default) or kaggle; asked for when interactive.
+    `accounts`: Kaggle account specs (see parse_account). With Colab they are the overflow pool."""
     root = pathlib.Path(root or common.ROOT)
     root.mkdir(parents=True, exist_ok=True)
     cfg_path = root / "config.yaml"
+    if interactive:
+        provider = ask_provider(ask, log)
     log("== prerequisites ==")
     bad = 0
-    for name, ok, detail, fix in prerequisites(network):
+    for name, ok, detail, fix in prerequisites(network, provider):
         req = "optional" not in name
         bad += (not ok) and req
         log(f"  {'OK  ' if ok else ('FAIL' if req else 'skip')} {name:24s} {detail}" + ("" if ok else f"\n       -> {fix}"))
@@ -265,23 +298,26 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
             raise FileExistsError(f"{cfg_path} already exists (use --force to overwrite; a .bak is kept)")
 
     accts = [parse_account(s, i + 1) for i, s in enumerate(accounts)]
-    if not accts:
+    if not accts and provider == "kaggle":
         found = detect_account(root, log=log)
         if found:
             log(f"\n== Kaggle account ==\n  found {found['user']} ({found.get('kaggle_json') or found.get('access_token')})")
             accts.append(found)
     if interactive:
         log("\n== Kaggle accounts ==\nCredentials: kaggle.com -> Settings -> API -> Create New Token.\n"
-            "Follow Kaggle's terms (one account per person); add more only for accounts you may use.")
+            "Follow Kaggle's terms (one account per person); add more only for accounts you may use."
+            + ("\nOptional with Colab: Kaggle accounts take over when Colab has no L4 free." if provider == "colab" else ""))
         while True:
             p = ask(f"Path to kaggle.json for account {len(accts) + 1} (blank = done): ").strip()
             if not p:
-                if accts: break
+                if accts or provider == "colab": break
                 log("  at least one account is needed"); continue
             try:
                 accts.append(parse_account(p.strip("'\""), len(accts) + 1))
             except ValueError as e:
                 log(f"  ! {e}")
+    if provider == "colab":
+        accts.insert(0, colab_account(colab_auth))
     if not accts and not allow_empty:
         raise ValueError(NO_KAGGLE_HELP + "\n  (or pass --account /path/to/kaggle.json)")
 
@@ -319,7 +355,8 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
     if cfg_path.exists():
         shutil.copyfile(cfg_path, cfg_path.with_suffix(".yaml.bak"))
     txt = render_config(_example_text(), accts if accts else ([] if allow_empty else accts),
-                        gist_id, gist_user, gist_token, api_key, rv_secret)
+                        gist_id, gist_user, gist_token, api_key, rv_secret,
+                        default_model=COLAB_MODEL if provider == "colab" else None)
     cfg_path.write_text(txt, encoding="utf-8")
     try:
         cfg_path.chmod(0o600)          # holds tokens
@@ -331,5 +368,5 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
             shutil.copyfile(src, root / "models.yaml")
     log(f"\nwrote {cfg_path}  ({len(accts)} account(s), gateway_api_key set)")
     log("next:  kllm install-service   (or: kllm serve)   then   kllm up   and   kllm doctor")
-    return {"config": str(cfg_path), "accounts": [a["name"] for a in accts], "gist_id": gist_id,
+    return {"config": str(cfg_path), "provider": provider, "accounts": [a["name"] for a in accts], "gist_id": gist_id,
             "gateway_api_key": api_key, "prereq_failures": bad}

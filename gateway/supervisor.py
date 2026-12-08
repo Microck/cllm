@@ -21,7 +21,7 @@ TUNNEL_GRACE_S = 600             # keep an unreachable-but-heartbeating kernel t
 KERNEL_HEARTBEAT_FRESH_S = 480   # gist: kernel 'alive' beats every ~5-6 min; fresh = seen within this window
 KERNEL_HEARTBEAT_FRESH_NTFY_S = 1500   # ntfy: beats every ~10-11 min (ntfy.sh per-IP message budget)
 from concurrent.futures import ThreadPoolExecutor
-from . import common, orchestrator as orch, rendezvous, scheduler, kaggle
+from . import common, orchestrator as orch, rendezvous, scheduler
 
 
 def _beat_window(cfg):
@@ -155,7 +155,7 @@ class Supervisor:
         if c and time.time() - c[0] < 20:
             return c[1]
         try:
-            st = kaggle.kernel_status(a, b.get("kernel_ref") or "")
+            st = orch.kernel_status(self.cfg, b)
         except Exception:
             st = "UNKNOWN"
         ok = st in ("RUNNING", "UNKNOWN")      # UNKNOWN (API hiccup): do not kill a possibly healthy kernel on missing data
@@ -191,7 +191,7 @@ class Supervisor:
         if c and time.time() - c[0] < self.DEAD_CHECK_INTERVAL_S:
             return c[1]
         try:
-            st = kaggle.kernel_status(acct, p.get("kernel_ref") or "") or "UNKNOWN"
+            st = orch.kernel_status(self.cfg, p) or "UNKNOWN"
         except Exception:
             st = "UNKNOWN"
         st = st or "UNKNOWN"
@@ -303,15 +303,16 @@ class Supervisor:
             except Exception as e:
                 _log(f"[{acct}] promote error: {e}")
 
-        # quota accrual: serving backends and booted launches use GPU time
+        # quota accrual: serving backends and booted launches use Kaggle GPU time (Colab bills compute units)
         state = common.read_state()
         dt = now - self.last_tick
         self.last_tick = now
         if 0 < dt < 600:
             for b in state["backends"]:
-                common.add_quota(b["account"], dt)
+                if common.kaggle_metered(b["account"], self.cfg):
+                    common.add_quota(b["account"], dt)
             for a, p in state["pending"].items():
-                if p.get("boot_at"):
+                if p.get("boot_at") and common.kaggle_metered(a, self.cfg):
                     common.add_quota(a, dt)
 
         # 3. demand (also carries the relay's live error signal per backend)
@@ -404,7 +405,8 @@ class Supervisor:
             stopping = set(self.stopping)
         backends = [b for b in state["backends"] if b["account"] not in stopping]
         pending = {a: p for a, p in pending.items() if a not in stopping}
-        quota_left = {a["name"]: common.quota_left_h(a["name"], state) for a in self.cfg["accounts"]}
+        quota_left = {a["name"]: common.quota_left_h(a["name"], state) for a in self.cfg["accounts"]
+                      if common.kaggle_metered(a["name"], self.cfg)}
         if not gist_ok:
             # unknown kernel progress: present every pending launch as booted so the planner
             # neither hedges nor cancels on missing data

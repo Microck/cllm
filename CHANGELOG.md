@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Colab is a runtime provider next to Kaggle, and the recommended one: `kllm init` asks which to use (Enter picks
+  Colab; `--provider kaggle` keeps the Kaggle-only setup). A Colab account (`provider: colab`) gets one L4 per
+  launch through the colab CLI and runs the same kernel as Kaggle, so routing, warm handoffs, rotation and idle
+  stop work unchanged. Stopping a launch stops only its own Colab session.
+- New model `qwen4-35b-a3b-cyber` (Qwen4 35B A3B Cyber, Q3_K_M), the Colab default: 96K context on one L4 with
+  its n-gram table in host RAM, on llama.cpp b12977.
+- The scheduler picks Colab accounts first and never skips them for Kaggle quota; Kaggle accounts are the overflow.
+- `kllm connect` sizes opencode's context limit from the default model instead of a fixed 256K.
+
 ## 0.3.6 (2026-12-03)
 
 - `kllm connect` sets up Qwen Code: it adds a `kllm` provider to `~/.qwen/settings.json`, selects it, and puts the

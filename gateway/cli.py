@@ -297,10 +297,17 @@ def cmd_kstatus(args):
         accts = [a["name"] for a in cfg["accounts"]]
         if allow:
             accts = [a for a in accts if any(str(a).startswith(p) for p in allow)]
+    state = common.read_state()
     for acct in accts:
-        user = orch.account_user(cfg, acct)
-        ref = f"{user}/{cfg['kernel_slug']}"
-        st = kaggle.kernel_status(acct, ref)
+        if common.account_provider(acct, cfg) == "colab":
+            # a Colab run is named per launch: report the account's current one, if any
+            rec = next((b for b in state.get("backends", []) if b["account"] == acct), None) \
+                or (state.get("pending") or {}).get(acct)
+            ref = (rec or {}).get("kernel_ref") or "-"
+            st = orch.kernel_status(cfg, rec) if rec else "IDLE"
+        else:
+            ref = f"{orch.account_user(cfg, acct)}/{cfg['kernel_slug']}"
+            st = kaggle.kernel_status(acct, ref)
         print(f"{acct:4s} {ref:40s} {st}")
 
 def cmd_watch(args):
@@ -410,7 +417,7 @@ def cmd_init(args):
         setup.run_init(accounts=args.account, github_token=args.github_token,
                        gist_id=args.gist_id, gist_user=args.gist_user, no_gist=args.no_gist,
                        api_key=args.api_key, force=args.force, interactive=not args.non_interactive,
-                       network=not args.no_network)
+                       network=not args.no_network, provider=args.provider, colab_auth=args.colab_auth)
     except (FileExistsError, ValueError) as e:
         print("error:", e); sys.exit(1)
 
@@ -862,8 +869,13 @@ def main(argv=None):
     s.set_defaults(fn=cmd_ensure_serve)
     s = sub.add_parser("init", help="setup wizard: config.yaml, accounts, gist, gateway key, prerequisite checks")
     s.add_argument("--non-interactive", action="store_true", help="no prompts; use the flags below")
+    s.add_argument("--provider", choices=("colab", "kaggle"), default="colab",
+                   help="primary runtime: colab (one L4, recommended) or kaggle (two T4s); asked when interactive")
+    s.add_argument("--colab-auth", choices=("oauth2", "adc"), default="oauth2",
+                   help="how the colab CLI signs in (its --auth)")
     s.add_argument("--account", action="append", default=[], metavar="[NAME=]KAGGLE_JSON",
-                   help="path to an account's kaggle.json (repeatable; names default to kg1, kg2...)")
+                   help="path to an account's kaggle.json (repeatable; names default to kg1, kg2...). "
+                        "With --provider colab these are the overflow pool")
     s.add_argument("--github-token", help="GitHub token with only the gist scope (creates the private gist)")
     s.add_argument("--gist-id"); s.add_argument("--gist-user")
     s.add_argument("--no-gist", action="store_true", help="do not create a gist")

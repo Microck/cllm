@@ -556,6 +556,8 @@ def compute_report(cfg, state, busy_hours, decisions, now=None):
     rows, pool_left, burn_now, pool_limit, num_rows = [], 0.0, 0, 0.0, 0
     for a in cfg.get("accounts") or []:
         name = a["name"]
+        if not common.kaggle_metered(name, cfg):
+            continue                           # Colab: no Kaggle weekly quota to report
         num_rows += 1
         st = (state.get("accounts") or {}).get(name) or {}
         used_h = common.quota_used(name, state) / 3600

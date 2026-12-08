@@ -14,6 +14,13 @@
 #                                         -> KAGGLE_API_TOKEN per call; no wrapper needed, Windows-safe)
 #   access_token: /path/to/token/file     a file containing a KGAT_ Bearer token
 #   (none)  a legacy wrapper script named like the account (kg1..kgN on PATH or ~/.local/bin)
+#
+# Runtime provider per account (`provider:`; an entry without one is a Kaggle account):
+#   colab   one L4 per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
+#           (the CLI's --auth) and `gpu: L4`. Uses Colab compute units, not Kaggle quota; picked before Kaggle
+#           accounts, which then serve as overflow. `kllm init` adds it by default. POSIX hosts only (OpenSSH).
+#   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
+#   - {name: colab, provider: colab, auth: adc}
 accounts:
   - {name: kg1, user: your-kaggle-username, kaggle_json: ~/.kaggle/kaggle.json}
   - {name: kg2, user: teammate-username, kaggle_json: ~/.kaggle/kaggle-2.json}   # optional: an account you may use

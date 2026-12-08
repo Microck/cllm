@@ -156,14 +156,15 @@ def compute_alerts(cfg, state, demand, supervisor_on, now=None, models=None):
     accts = cfg.get("accounts") or []
     enabled = [a for a in accts if not a.get("disabled")]
     if not accts:
-        add("no-accounts", "crit", "No Kaggle accounts configured: add one to run any model.", "accounts")
+        add("no-accounts", "crit", "No accounts configured: add a Colab or Kaggle account to run any model.", "accounts")
     elif not enabled:
         add("all-disabled", "crit", "Every account is disabled: nothing can be launched.", "accounts")
     if (s["enabled"] or s["min_backends"]) and not supervisor_on:
         add("supervisor", "crit", "Supervisor is not running: nothing starts, stops or fails over. "
             "Run `kllm serve` (or install the service).", "dashboard")
     pool_left = 0.0
-    for a in enabled:
+    metered = [a for a in enabled if common.kaggle_metered(a["name"], cfg)]      # Colab has no weekly hours
+    for a in metered:
         left = common.quota_left_h(a["name"], state)
         pool_left += max(0, left)
         if left < s["min_quota_hours"]:
@@ -171,7 +172,7 @@ def compute_alerts(cfg, state, demand, supervisor_on, now=None, models=None):
                 f"{a['name']} has {max(0, left):.1f} h of weekly GPU quota left"
                 + (f" (below the {s['min_quota_hours']} h minimum: the planner skips it)" if left > 0 else " (exhausted)"),
                 "accounts", account=a["name"])
-    if enabled and pool_left < 3:
+    if metered and pool_left < 3:
         add("pool-quota", "crit", f"Whole pool has only {pool_left:.1f} h of GPU quota left this week.", "usage")
     for m, mf in (state.get("models_failing") or {}).items():
         if mf.get("until", 0) > now:
@@ -905,7 +906,7 @@ def make_router(R):
         # Trigger auto-sync in background if quota has never been synced or is older than 30 minutes
         quotas = s.get("quota") or {}
         last_sync = max([q.get("synced_at", 0) for q in quotas.values()] or [0])
-        acct_list = cfg.get("accounts") or []
+        acct_list = [a for a in cfg.get("accounts") or [] if common.kaggle_metered(a["name"], cfg)]
         if (now - last_sync > 1800 or any(a["name"] not in quotas for a in acct_list)):
             async def _bg_sync():
                 try:

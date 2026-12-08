@@ -225,6 +225,21 @@ def set_pending(account, record):
         s["pending"][account] = record
     return s
 
+PROVIDERS = ("colab", "kaggle")          # runtime providers an account can use; colab is the recommended default
+
+def account_provider(account, cfg=None):
+    """Runtime provider of a configured account: `provider:` on its accounts entry. An entry without one is a
+    Kaggle account (it is the entry that carries kaggle_json / access_token credentials)."""
+    cfg = cfg if cfg is not None else load_config()
+    for a in cfg.get("accounts") or []:
+        if a.get("name") == account:
+            return a.get("provider") or "kaggle"
+    return "kaggle"
+
+def kaggle_metered(account, cfg=None):
+    """Does this account spend Kaggle's weekly GPU quota? Colab sessions bill Colab compute units instead."""
+    return account_provider(account, cfg) == "kaggle"
+
 # ---- GPU quota tracking ----------------------------------------------------------
 WEEK = 7 * 24 * 3600
 QUOTA_LIMIT = 30 * 3600                  # Kaggle weekly GPU quota per verified account: 30 h
