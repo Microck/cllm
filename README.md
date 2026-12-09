@@ -12,10 +12,6 @@
 
 `cllm` runs open-weight models on a Colab or Kaggle GPU and gives you a local endpoint that speaks both the OpenAI API (`/v1/chat/completions`) and the Anthropic API (`/v1/messages`), so opencode, Claude Code or your own code can use them. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works, and diffusers image and video models run the same way.
 
-a web panel at `http://127.0.0.1:8080` launches models, adds accounts, connects your tools, and has chat, image and video pages, usage charts and logs.
-
-<img src=".github/assets/panel.png" alt="the cllm panel home page, with nothing running and the Colab GPU available">
-
 ## requirements
 
 - Python 3.10 or newer. `uv tool install` fetches it for you if it's missing.
