@@ -54,7 +54,7 @@ export async function mount(el, { shared, go }) {
     const models = new Set(healthy.map(x => x.model_key));
     const hours = Math.floor(poolHours(b));
     const hasColab = b.accounts.some(a => a.provider === "colab" && !a.disabled && a.allowed !== false);
-    const capacity = hasColab ? "Colab L4 available." : `${num(hours)} GPU hours left.`;
+    const capacity = hasColab ? "Colab GPU available." : `${num(hours)} GPU hours left.`;
     const head = $("#h-head", el);
     if (!b.backends.length && !b.pending.length) {
       render(head, html`Nothing is running.<br><span>${capacity}</span>`);
@@ -84,7 +84,7 @@ export async function mount(el, { shared, go }) {
     const run = new Set([...b.backends.map(x => x.account), ...b.pending.map(p => p.account)]);
     const allowed = b.accounts.filter(a => a.allowed !== false);
     const kaggle = allowed.filter(a => a.provider === "kaggle");
-    render($("#h-pool", el), kaggle.length ? quotaStrip(kaggle, run) : hasColab ? html`<p class="k-sec">Colab L4 is the primary runtime. Google reports usage in compute units.</p>` : empty("No runtimes yet.", "Choose Colab or Kaggle to run models.", html`<a class="k-btn k-primary" href="#welcome">Add runtime</a>`));
+    render($("#h-pool", el), kaggle.length ? quotaStrip(kaggle, run) : hasColab ? html`<p class="k-sec">Colab is the primary runtime. Google reports usage in compute units.</p>` : empty("No runtimes yet.", "Choose Colab or Kaggle to run models.", html`<a class="k-btn k-primary" href="#welcome">Add runtime</a>`));
     $("#h-pool-note", el).textContent = `${allowed.length} accounts`;
   };
   const off = shared.on(paint);

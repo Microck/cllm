@@ -15,7 +15,7 @@ export async function mount(el, ctx) {
     if (step === 1) {
       if (!runtime) {
         render(box, html`<div class="k-form k-narrow">
-          <div class="k-row k-hov"><span class="k-glyph">L4</span><span class="k-t"><b>Google Colab <span class="k-badge">recommended</span></b><small>One 24 GB L4. Uses your Colab compute units.</small></span><button class="k-btn k-primary k-sm" data-runtime="colab">Use Colab</button></div>
+          <div class="k-row k-hov"><span class="k-glyph">L4</span><span class="k-t"><b>Google Colab <span class="k-badge">recommended</span></b><small>One GPU, L4 by default, up to an H100 or G4. Uses your Colab compute units.</small></span><button class="k-btn k-primary k-sm" data-runtime="colab">Use Colab</button></div>
           <div class="k-row k-hov"><span class="k-glyph">2×T4</span><span class="k-t"><b>Kaggle</b><small>Two 15 GB T4s. Uses Kaggle's weekly GPU allowance.</small></span><button class="k-btn k-sm" data-runtime="kaggle">Use Kaggle</button></div>
           <p class="k-note">For Colab, install <code>google-colab-cli</code> and sign in once with <code>colab new</code>. You can add Kaggle later and switch to it in Settings.</p><div id="w-err"></div></div>`);
         box.onclick = async e => {

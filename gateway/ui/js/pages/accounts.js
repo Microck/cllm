@@ -95,7 +95,7 @@ export async function mount(el, ctx) {
 
   const addSheet = () => {
     const s = sheet({ title: "Add runtime", sub: "Colab is recommended. Kaggle accounts only launch while Settings has the runtime on Kaggle.", body: html`<div class="k-form">
-      <button class="k-btn k-primary" data-colab>Add Colab L4</button>
+      <button class="k-btn k-primary" data-colab>Add Colab</button>
       <label><span>Kaggle API token</span><input class="k-field" id="ad-token" type="password" autocomplete="off" placeholder="from kaggle.com/settings, Create New Token"></label>
       <label><span>Name in kllm</span><input class="k-field" id="ad-name" placeholder="${data ? data.next_name : "kgN"}"></label>
       <p class="k-note">Kaggle gives GPUs only to phone-verified accounts. Names must match account_allow_prefixes in config.yaml.</p><div id="ad-err"></div></div>`,

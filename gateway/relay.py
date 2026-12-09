@@ -493,8 +493,9 @@ async def admin_add_model(request: Request):
     vram = body.get("vram_gb") or "null"          # a bare "?" is not valid YAML and broke models.yaml
     warn = ""
     try:
-        if float(vram) > 28:
-            warn = f" (warning: ~{vram}GB may not fit 2xT4's 30GB — use a smaller quant or an MoE)"
+        hw_label, hw_vram, _ = common.hardware(cfg())
+        if float(vram) > hw_vram - 2:
+            warn = f" (warning: ~{vram}GB may not fit {hw_label}'s {hw_vram:g}GB: use a smaller quant or an MoE)"
     except (TypeError, ValueError):
         pass
     desc = (body.get("desc") or "").replace("\n", " ")

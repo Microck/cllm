@@ -183,6 +183,19 @@ def test_inspect_gguf_repo_end_to_end(hf):
     assert any("Range" in (h or {}) for _, _, h in hf.calls)             # metadata came from a Range read, not a download
 
 
+def test_quant_and_context_follow_the_selected_gpu(hf):
+    f = "Qwen2.5-Coder-32B-Instruct-abliterated-Q4_K_M.gguf"
+    repo(hf, CODER, [(f, 19.85), ("Qwen2.5-Coder-32B-Instruct-abliterated-Q8_0.gguf", 34.8),
+                     ("Qwen2.5-Coder-32B-Instruct-abliterated-IQ4_XS.gguf", 17.7),
+                     ("Qwen2.5-Coder-32B-Instruct-abliterated-Q2_K.gguf", 12.3)], gguf_file=f)
+    l4 = im.inspect_source(CODER, hw=("L4", 22.5, 1))                   # 22.5 GB: a smaller quant, no tensor split
+    assert l4["entry"]["quant"] == "Q2_K" and l4["fits"] and "-sm" not in l4["entry"]["args"]
+    h100 = im.inspect_source(CODER, hw=("H100", 80, 1))                 # 80 GB: the full native window
+    assert h100["entry"]["quant"] == "Q4_K_M" and h100["ctx"] == 32768 and h100["fits"]
+    t4 = im.inspect_source(CODER, file="Q8_0", hw=("T4", 15, 1))
+    assert not t4["fits"] and any("T4 (15 GB)" in w for w in t4["warnings"])
+
+
 def test_sampling_by_model_family():
     s = lambda n: im._sampling(n)[0]
     assert s("Qwen3-Coder-30B-A3B-Instruct-GGUF")[:4] == ["--temp", "0.7", "--top-p", "0.8"]

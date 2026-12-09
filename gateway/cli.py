@@ -44,7 +44,8 @@ def cmd_add(args):
         cfg = {}
     try:
         res = im.inspect_source(args.source, file=args.file, ctx=args.ctx, name=args.name,
-                                token=cfg.get("hf_token") or None, taken=set(common.load_models()))
+                                token=cfg.get("hf_token") or None, taken=set(common.load_models()),
+                                hw=common.hardware(cfg) if cfg else common.KAGGLE_HW)
     except im.InspectError as e:
         print("error:", e); sys.exit(1)
     print("\n".join(im.summary(res)))
@@ -54,7 +55,7 @@ def cmd_add(args):
         print(im.entry_yaml(res["key"], res["entry"]), end="")
         return
     if not res["fits"] and not args.force:
-        print("error: does not fit the 2xT4 kernel (use --force to add it anyway)"); sys.exit(1)
+        print("error: does not fit the selected GPU (use --force to add it anyway)"); sys.exit(1)
     try:
         im.write_entry(res["key"], res["entry"], common.MODELS_FILE)
     except im.InspectError as e:
@@ -417,7 +418,8 @@ def cmd_init(args):
         setup.run_init(accounts=args.account, github_token=args.github_token,
                        gist_id=args.gist_id, gist_user=args.gist_user, no_gist=args.no_gist,
                        api_key=args.api_key, force=args.force, interactive=not args.non_interactive,
-                       network=not args.no_network, provider=args.provider, colab_auth=args.colab_auth)
+                       network=not args.no_network, provider=args.provider, colab_auth=args.colab_auth,
+                       colab_gpu=args.colab_gpu)
     except (FileExistsError, ValueError) as e:
         print("error:", e); sys.exit(1)
 
@@ -833,11 +835,11 @@ def main(argv=None):
     s = sub.add_parser("add", help="add a model from HuggingFace (GGUF chat model, or diffusers image/video model)")
     s.add_argument("source", help="repo id (org/name) or a huggingface.co URL; org/name:Q5_K_M picks a quant")
     s.add_argument("--name", help="key in models.yaml (default: derived from the repo name)")
-    s.add_argument("--file", help="GGUF file or quant to use (default: best quant that fits 2xT4)")
+    s.add_argument("--file", help="GGUF file or quant to use (default: best quant that fits the selected GPU)")
     s.add_argument("--ctx", type=int, help="context length (default: from GGUF metadata, bounded by VRAM)")
     s.add_argument("--default", action="store_true", help="make it the default model (chat models only)")
     s.add_argument("--dry-run", action="store_true", help="inspect and print the entry, do not write models.yaml")
-    s.add_argument("--force", action="store_true", help="add even if it does not look like it fits 2xT4")
+    s.add_argument("--force", action="store_true", help="add even if it does not look like it fits the selected GPU")
     s.set_defaults(fn=cmd_add)
 
     s = sub.add_parser("up", help="launch a backend on the next account")
@@ -870,7 +872,9 @@ def main(argv=None):
     s = sub.add_parser("init", help="setup wizard: config.yaml, accounts, gist, gateway key, prerequisite checks")
     s.add_argument("--non-interactive", action="store_true", help="no prompts; use the flags below")
     s.add_argument("--provider", choices=common.PROVIDERS, default="colab",
-                   help="primary runtime: colab (one L4, recommended) or kaggle (two T4s); asked when interactive")
+                   help="primary runtime: colab (one GPU, recommended) or kaggle (two T4s); asked when interactive")
+    s.add_argument("--colab-gpu", choices=tuple(common.COLAB_GPUS), default=common.DEFAULT_COLAB_GPU,
+                   help="GPU the Colab runtime asks for; change it later in Settings")
     s.add_argument("--colab-auth", choices=("oauth2", "adc"), default="oauth2",
                    help="how the colab CLI signs in (its --auth)")
     s.add_argument("--account", action="append", default=[], metavar="[NAME=]KAGGLE_JSON",

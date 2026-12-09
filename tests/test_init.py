@@ -114,7 +114,7 @@ def test_colab_is_the_default_runtime_and_kaggle_accounts_are_its_overflow(tmp_p
     res = run(tmp_path, accounts=[kjson(tmp_path, "k.json", "alice")], colab_auth="adc")
     cfg = yaml.safe_load((tmp_path / "root" / "config.yaml").read_text(encoding="utf-8"))
     assert res["provider"] == "colab"
-    assert cfg["accounts"] == [{"name": "colab", "provider": "colab", "auth": "adc"},
+    assert cfg["accounts"] == [{"name": "colab", "provider": "colab", "auth": "adc", "gpu": "L4"},
                                {"name": "kg1", "user": "alice", "kaggle_json": str(tmp_path / "k.json")}]
     assert cfg["default_model"] == setup.COLAB_MODEL and setup.COLAB_MODEL in common.load_models()
     assert common.account_provider("colab", cfg) == "colab" and common.account_provider("kg1", cfg) == "kaggle"
@@ -133,7 +133,11 @@ def test_setup_picker_defaults_to_colab_and_offers_kaggle(tmp_path):
         return ""                                      # Enter everywhere: the recommended choice, no Kaggle accounts
     res = setup.run_init(root=tmp_path / "r", interactive=True, network=False, log=lambda *a: None, ask=ask)
     assert res["provider"] == "colab" and res["accounts"] == ["colab"]
-    assert prompts[0] == "Runtime [1]: "
+    assert prompts[0] == "Runtime [1]: " and prompts[1].startswith("Colab GPU [L4]")
+    answers = iter(["", "a100", ""])                                    # Colab, then a GPU other than the default
+    setup.run_init(root=tmp_path / "r3", interactive=True, network=False, log=lambda *a: None,
+                   ask=lambda prompt: next(answers))
+    assert yaml.safe_load((tmp_path / "r3" / "config.yaml").read_text(encoding="utf-8"))["accounts"][0]["gpu"] == "A100"
     answers = iter(["kaggle", kjson(tmp_path, "k.json", "alice"), ""])
     res = setup.run_init(root=tmp_path / "r2", interactive=True, network=False, log=lambda *a: None,
                          ask=lambda prompt: next(answers))

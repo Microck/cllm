@@ -323,8 +323,8 @@ def clean_model_changes(changes, current):
                     v = float(v); v = int(v) if v == int(v) else v
                 except (TypeError, ValueError):
                     raise Bad("vram_gb must be a number") from None
-                if not 0 <= v <= 64:
-                    raise Bad("vram_gb must be between 0 and 64")
+                if not 0 <= v <= 128:
+                    raise Bad("vram_gb must be between 0 and 128")
         elif k == "args":
             if isinstance(v, str):
                 try:
@@ -1009,9 +1009,10 @@ def make_router(R):
     async def api_account_add(request: Request):
         b = await body_of(request)
         if b.get("provider") == "colab":
-            res = await asyncio.to_thread(acct_mod.add_colab, str(b.get("auth") or "oauth2"))
+            res = await asyncio.to_thread(acct_mod.add_colab, str(b.get("auth") or "oauth2"),
+                                          str(b.get("gpu") or common.DEFAULT_COLAB_GPU))
             bust()
-            return ok(msg="added Colab L4 runtime; the colab CLI keeps its own sign-in", **res)
+            return ok(msg=f"added Colab {res['gpu']} runtime; the colab CLI keeps its own sign-in", **res)
         if b.get("provider") not in (None, "", "kaggle"):
             raise Bad("provider must be colab or kaggle")
         res = await asyncio.to_thread(acct_mod.add_account, str(b.get("token") or ""), b.get("name"), R.cfg_fresh())
@@ -1176,7 +1177,9 @@ def make_router(R):
                 "default_image_model": cfg.get("default_image_model"), "default_video_model": cfg.get("default_video_model"),
                 "health_interval_seconds": cfg.get("health_interval_seconds", 30), "health_fail_limit": cfg.get("health_fail_limit", 3),
                 "session_seconds": cfg.get("session_seconds", 39600), "prelaunch_lead_seconds": cfg.get("prelaunch_lead_seconds", 1500),
-                "desired_pool": cfg.get("desired_pool", 0), "runtime": common.selected_runtime(cfg), "local_fallback_enabled": bool(lf.get("enabled")),
+                "desired_pool": cfg.get("desired_pool", 0), "runtime": common.selected_runtime(cfg),
+                "hardware": "kaggle" if common.selected_runtime(cfg) == "kaggle" else "colab:" + common.colab_gpu(cfg),
+                "colab_gpus": common.COLAB_GPUS, "local_fallback_enabled": bool(lf.get("enabled")),
                 "local_fallback_url": lf.get("url"), "relay": f"{cfg.get('relay_host', '127.0.0.1')}:{cfg.get('relay_port', 8080)}",
                 "litellm_enabled": bool(cfg.get("litellm_enabled")), "kernel_slug": cfg.get("kernel_slug"),
                 "models_file": str(common.MODELS_FILE), "config_file": str(common.CONFIG_FILE), "root": str(common.ROOT)}
@@ -1245,11 +1248,21 @@ def make_router(R):
                 raise Bad(f"'{v}' is not a chat model")
             R._set_config_value("default_model", v)
             msg = f"default model = {v}"
-        elif key == "runtime":
-            if v not in common.PROVIDERS:
-                raise Bad(f"runtime must be one of: {', '.join(common.PROVIDERS)}")
-            R._set_config_value("runtime", v)
-            msg = f"runtime = {v}: only {v} accounts launch from now on (running backends finish normally)"
+        elif key == "hardware":
+            # "kaggle" (two T4s) or "colab:<GPU>": picks the runtime and, for Colab, the GPU its account asks for
+            runtime, _, gpu = str(v or "").partition(":")
+            if not (runtime == "kaggle" and not gpu or runtime == "colab" and gpu in common.COLAB_GPUS):
+                raise Bad("hardware must be kaggle or colab:" + "|".join(common.COLAB_GPUS))
+            if runtime == "colab":
+                c = R.cfg()
+                name = next((a.get("name") for a in c.get("accounts") or [] if common.account_provider(a.get("name"), c) == "colab"), None)
+                if name is None:
+                    raise Bad("add a Colab runtime first")
+                with common.state_lock():
+                    txt = common.CONFIG_FILE.read_text(encoding="utf-8")
+                    yamledit.atomic_write(common.CONFIG_FILE, yamledit.edit_account(txt, name, set_fields={"gpu": gpu}))
+            R._set_config_value("runtime", runtime)
+            msg = f"runtime = {v}: new launches use it (running backends finish normally)"
         elif key == "local_fallback_enabled":
             on = parse_value(("bool", None, None), v, key)
             lf = R.cfg().get("local_fallback")

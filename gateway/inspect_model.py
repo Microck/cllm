@@ -1,6 +1,6 @@
 """Inspect a HuggingFace repo and turn it into a models.yaml entry: `kllm add <repo or URL>`.
 
-  GGUF repo        -> runtime llama.cpp: pick the best quant that fits 2xT4 (30 GB) with room for context
+  GGUF repo        -> runtime llama.cpp: pick the best quant that fits the selected GPU with room for context
   diffusers repo   -> runtime diffusers, kind image or video (model_index.json; fp16 footprint from the
                       safetensors sizes)
   anything else    -> a clear error saying what kllm can run
@@ -14,10 +14,7 @@ import yaml
 HF = "https://huggingface.co"
 UA = {"User-Agent": "kllm-inspect/1"}
 
-WEIGHT_FIT_GB = 22.0      # GGUF weights that leave room for KV cache + compute buffers on 30 GB
-VRAM_TOTAL_GB = 27.0      # weights + KV + buffers budget the context estimate works to (2x15 GB minus headroom)
 BUFFER_GB = 1.5
-SMALL_Q5_GB = 12.0        # a model this small can afford Q5_K_M
 DIFFUSERS_RAM_GB = 28.0   # offloading keeps the whole pipeline in the kernel's ~31 GB RAM
 DIFFUSERS_GPU_GB = 11.5   # whole pipeline resident on one T4
 CTX_STEPS = [4096, 8192, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144]
@@ -26,6 +23,18 @@ DEFAULT_CTX = 32768
 
 class InspectError(Exception):
     """Something the user can act on (bad repo, unsupported type, network)."""
+
+
+class Budget:
+    """GGUF sizing for one runtime's GPUs, from common.hardware(): (label, usable VRAM GB, GPU count).
+    The ratios were tuned on Kaggle's 2xT4 (30 GB: 22 GB of weights, 27 GB with context) and scale with VRAM."""
+    def __init__(self, hw=("2xT4", 30, 2)):
+        self.label, self.vram, self.gpus = hw
+        self.where = f"{self.label} ({self.vram:g} GB)"
+        self.weight_fit = self.vram * 0.73    # weights that leave room for KV cache + compute buffers
+        self.ctx_total = self.vram - 3        # weights + KV + buffers the context estimate works to
+        self.limit = self.vram - 1            # an estimate above this does not load
+        self.small_q5 = self.vram * 0.4       # a model this small can afford Q5_K_M
 
 
 # ---- network ------------------------------------------------------------------------------------
@@ -174,8 +183,9 @@ def _rank(c):
     return (idx, not q.startswith("i1-"), c["size_gb"])
 
 
-def pick_gguf(cands, wanted=None, repo_imatrix=False):
+def pick_gguf(cands, wanted=None, repo_imatrix=False, budget=None):
     """-> (chosen, warnings). `wanted` = exact path, basename, or a quant name (Q5_K_M, i1-Q4_K_S, substring)."""
+    b = budget or Budget()
     warn = []
     if not cands:
         return None, ["no usable .gguf files"]
@@ -189,15 +199,15 @@ def pick_gguf(cands, wanted=None, repo_imatrix=False):
             raise InspectError(f"no GGUF matching {wanted!r}. Available: "
                                + ", ".join(f"{os.path.basename(c['file'])} ({c['size_gb']} GB)" for c in cands))
         c = hit[0]
-        if c["size_gb"] > WEIGHT_FIT_GB:
-            warn.append(f"{c['size_gb']} GB of weights leaves little VRAM for context on 2xT4 (30 GB)")
+        if c["size_gb"] > b.weight_fit:
+            warn.append(f"{c['size_gb']} GB of weights leaves little VRAM for context on {b.where}")
         return c, warn
-    fits = [c for c in cands if c["size_gb"] <= WEIGHT_FIT_GB]
+    fits = [c for c in cands if c["size_gb"] <= b.weight_fit]
     if not fits:
         c = min(cands, key=lambda c: c["size_gb"])
-        return c, [f"smallest GGUF is {c['size_gb']} GB; it will not leave room for context on 2xT4 (30 GB). "
+        return c, [f"smallest GGUF is {c['size_gb']} GB; it will not leave room for context on {b.where}. "
                    "Look for a smaller quant or model."]
-    q5 = [c for c in fits if (c["quant"] or "").replace("i1-", "") == "Q5_K_M" and c["size_gb"] <= SMALL_Q5_GB]
+    q5 = [c for c in fits if (c["quant"] or "").replace("i1-", "") == "Q5_K_M" and c["size_gb"] <= b.small_q5]
     if q5:
         return sorted(q5, key=_rank)[0], warn
     best = sorted(fits, key=_rank)[0]
@@ -276,10 +286,10 @@ def _arch_info(meta):
     return info
 
 
-def _pick_ctx(native, kv_per_tok, weights_gb):
+def _pick_ctx(native, kv_per_tok, weights_gb, budget=None):
     if not kv_per_tok:
         return min(native or DEFAULT_CTX, DEFAULT_CTX)
-    room = (VRAM_TOTAL_GB - weights_gb) * 1e9 / kv_per_tok
+    room = ((budget or Budget()).ctx_total - weights_gb) * 1e9 / kv_per_tok
     cap = min(native or CTX_STEPS[-1], room)
     ok = [c for c in CTX_STEPS if c <= cap]
     return ok[-1] if ok else CTX_STEPS[0]
@@ -318,9 +328,9 @@ def _key_for(repo, taken):
     return key
 
 
-def inspect_gguf(repo, files, token, wanted, ctx, info):
+def inspect_gguf(repo, files, token, wanted, ctx, info, budget):
     cands, notes = group_ggufs(files)
-    chosen, warn = pick_gguf(cands, wanted)
+    chosen, warn = pick_gguf(cands, wanted, budget=budget)
     warn = notes + warn
     if chosen is None:
         raise InspectError("this repo lists .gguf files but none are usable (" + "; ".join(notes) + ")")
@@ -336,7 +346,7 @@ def inspect_gguf(repo, files, token, wanted, ctx, info):
         native = ((info or {}).get("gguf") or {}).get("context_length") or None    # HF's own parsed copy
         arch["native_ctx"] = native
     weights = chosen["size_gb"]
-    auto_ctx = _pick_ctx(arch.get("native_ctx"), arch.get("kv_bytes_per_token"), weights)
+    auto_ctx = _pick_ctx(arch.get("native_ctx"), arch.get("kv_bytes_per_token"), weights, budget)
     use_ctx = int(ctx) if ctx else auto_ctx
     if arch.get("kv_bytes_per_token"):
         vram = weights + use_ctx * arch["kv_bytes_per_token"] / 1e9 + BUFFER_GB
@@ -345,10 +355,12 @@ def inspect_gguf(repo, files, token, wanted, ctx, info):
         warn.append("could not read the model's attention shape; context and VRAM are rough estimates")
     if ctx and arch.get("native_ctx") and int(ctx) > arch["native_ctx"]:
         warn.append(f"ctx {ctx} is beyond the model's native {arch['native_ctx']}")
-    if vram > 29:
-        warn.append(f"~{math.ceil(vram)} GB needed at ctx {use_ctx}: does not fit 2xT4 (30 GB); lower --ctx or pick a smaller quant")
+    if vram > budget.limit:
+        warn.append(f"~{math.ceil(vram)} GB needed at ctx {use_ctx}: does not fit {budget.where}; lower --ctx or pick a smaller quant")
     args, ex = _sampling(repo.split("/")[1])
-    args += ["-b", "2048", "-ub", "1024", "--cache-type-k", "f16", "--cache-type-v", "f16", "-sm", "tensor"]
+    args += ["-b", "2048", "-ub", "1024", "--cache-type-k", "f16", "--cache-type-v", "f16"]
+    if budget.gpus > 1:
+        args += ["-sm", "tensor"]          # split each layer across the GPUs; one GPU has nothing to split
     quant = chosen["quant"] or "Q4_K_M"
     entry = {"hf": repo, "quant": quant, "file": chosen["file"], "vram_gb": math.ceil(vram), "ctx": use_ctx, "args": args,
              "desc": f"{repo.split('/')[1]} ({quant}, {weights:g} GB) added with kllm add. Unverified on kllm.",
@@ -357,7 +369,7 @@ def inspect_gguf(repo, files, token, wanted, ctx, info):
         entry["file"] = chosen["file"]
     return {"runtime": "llama.cpp", "kind": "chat", "repo": repo, "entry": entry, "files": cands, "chosen": chosen["file"],
             "weights_gb": weights, "vram_gb": entry["vram_gb"], "ctx": use_ctx, "native_ctx": arch.get("native_ctx"),
-            "warnings": warn, "fits": vram <= 29 and weights <= 28}
+            "warnings": warn, "fits": vram <= budget.limit and weights <= budget.vram - 2}
 
 
 # ---- diffusers ----------------------------------------------------------------------------------
@@ -489,9 +501,10 @@ def _suggest_gguf(repo, token):
         return []
 
 
-def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=()):
+def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(), hw=("2xT4", 30, 2)):
     """Everything `kllm add` and the panel need. -> dict with runtime, kind, entry (the models.yaml entry),
-    key (suggested/validated name), files (GGUF candidates with sizes), chosen, warnings, fits."""
+    key (suggested/validated name), files (GGUF candidates with sizes), chosen, warnings, fits.
+    `hw`: common.hardware() of the selected runtime; GGUF quant, context and fit are sized to it."""
     token = token or os.environ.get("HF_TOKEN") or None
     repo, wanted = parse_source(source)
     wanted = file or wanted
@@ -500,7 +513,7 @@ def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=())
     paths = {f["path"] for f in files}
     res = None
     if any(p.lower().endswith(".gguf") for p in paths) or "gguf" in (info.get("tags") or []):
-        res = inspect_gguf(repo, files, token, wanted, ctx, info)
+        res = inspect_gguf(repo, files, token, wanted, ctx, info, Budget(hw))
     elif "model_index.json" in paths:
         res = inspect_diffusers(repo, files, token, ctx)
     else:

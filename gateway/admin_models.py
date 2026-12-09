@@ -16,7 +16,8 @@ def _params(body):
     return dict(source=(body.get("source") or "").strip(), file=(body.get("file") or "").strip() or None,
                 ctx=int(ctx) if str(ctx or "").strip().isdigit() else None,
                 name=(body.get("name") or "").strip() or None,
-                token=cfg.get("hf_token") or None, taken=set(common.load_models())), cfg
+                token=cfg.get("hf_token") or None, taken=set(common.load_models()),
+                hw=common.hardware(cfg) if cfg else common.KAGGLE_HW), cfg
 
 
 def make_router(refresh_litellm=lambda: None):
@@ -43,7 +44,7 @@ def make_router(refresh_litellm=lambda: None):
         try:
             res = await asyncio.to_thread(im.inspect_source, **params)
             if not res["fits"] and not body.get("force"):
-                raise im.InspectError("; ".join(res["warnings"]) or "does not fit 2xT4")
+                raise im.InspectError("; ".join(res["warnings"]) or "does not fit the selected GPU")
             if body.get("default") and media.kind(res["entry"]) != "chat":
                 raise im.InspectError("only chat models can be the default model")
             im.write_entry(res["key"], res["entry"], common.MODELS_FILE)

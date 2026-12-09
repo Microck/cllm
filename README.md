@@ -25,12 +25,12 @@ then set up one runtime.
 
 ### colab
 
-uses one L4 (24 GB) and spends your Colab compute units. install the [colab cli](https://pypi.org/project/google-colab-cli/) and sign in once:
+uses one Colab GPU (an L4 unless you pick another) and spends your Colab compute units. install the [colab cli](https://pypi.org/project/google-colab-cli/) and sign in once:
 
 ```bash
 uv tool install google-colab-cli
 colab usage                        # signs you in and shows your compute units
-kllm init --provider colab         # add --colab-auth adc if you use gcloud credentials
+kllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-auth adc for gcloud credentials
 ```
 
 ### kaggle
@@ -58,17 +58,17 @@ kllm models                                  # what's installed
 kllm add org/Some-Model-GGUF:Q4_K_M --default
 ```
 
-pick a quant that fits: about 20 GB of weights on a Colab L4, about 28 GB on Kaggle's T4s, leaving room for the context cache. gated repos need `hf_token` in `config.yaml`.
+`kllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`.
 
 ## runtimes
 
 | | colab | kaggle |
 | --- | --- | --- |
-| gpu | one L4, 24 GB | two T4s, 2x16 GB |
+| gpu | one T4 (15 GB), L4 (22.5 GB, default), A100 (40 GB), H100 (80 GB) or G4 (96 GB) | two T4s, 30 GB |
 | cost | colab compute units | free, about 30 h per week |
 | cold start | about 7 min | 8 to 20 min, longer when Kaggle queues |
 
-only the selected runtime ever launches. switch it in the panel under settings, or with `runtime:` in `config.yaml`.
+only the selected runtime ever launches. switch the runtime or the Colab GPU in the panel under settings, or with `runtime:` and the colab account's `gpu:` in `config.yaml`. bigger GPUs spend compute units faster.
 
 ## license
 

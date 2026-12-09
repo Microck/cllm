@@ -397,8 +397,12 @@ def test_accounts_adds_colab_runtime_without_kaggle_credentials(api):
     r = post(api, "/admin/api/accounts/add", {"provider": "colab", "auth": "adc"})
     assert r.json()["ok"] and r.json()["name"] == "colab"
     cfg = yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))
-    assert cfg["accounts"][-1] == {"name": "colab", "provider": "colab", "auth": "adc"}
+    assert cfg["accounts"][-1] == {"name": "colab", "provider": "colab", "auth": "adc", "gpu": "L4"}
     assert cfg["default_model"] == "qwen4-35b-a3b-cyber"
+    view = post(api, "/admin/api/config/set", {"key": "hardware", "value": "colab:H100"}).json()["config"]
+    assert view["hardware"] == "colab:H100" and view["runtime"] == "colab"
+    assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["accounts"][-1]["gpu"] == "H100"
+    assert common.hardware() == ("H100", 80, 1)
     row = next(account for account in api.get("/admin/api/accounts").json()["accounts"]
                if account["name"] == "colab")
     assert row["provider"] == "colab" and row["left_h"] is None and row["limit_h"] is None
@@ -594,8 +598,9 @@ def test_config_set_whitelist_and_validation(api, monkeypatch):
     assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["default_image_model"] is None
     assert post(api, "/admin/api/config/set", {"key": "default_model", "value": "qwen3-coder-30b-abliterated"}).json()["ok"]
     assert post(api, "/admin/api/config/set", {"key": "default_model", "value": "ltx-video"}).status_code == 400
-    assert post(api, "/admin/api/config/set", {"key": "runtime", "value": "kaggle"}).json()["config"]["runtime"] == "kaggle"
-    assert post(api, "/admin/api/config/set", {"key": "runtime", "value": "modal"}).status_code == 400
+    assert post(api, "/admin/api/config/set", {"key": "hardware", "value": "kaggle"}).json()["config"]["runtime"] == "kaggle"
+    for bad in ("modal", "colab:V5E1", "kaggle:T4", "colab:L4"):          # colab:L4 needs a Colab account first
+        assert post(api, "/admin/api/config/set", {"key": "hardware", "value": bad}).status_code == 400
     assert post(api, "/admin/api/config/set", {"key": "local_fallback_enabled", "value": False}).json()["ok"]
     assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["local_fallback"]["enabled"] is False
     for key, val in (("health_interval_seconds", 5), ("health_interval_seconds", "x"), ("gateway_api_key", "x"),

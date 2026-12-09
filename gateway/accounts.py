@@ -146,12 +146,14 @@ def add_account(token, name=None, cfg=None, run=None, log=lambda *a: None):
     return {"name": name, "user": user, "home": str(home), "wrapper": str(wrapper) if wrapper in made else None}
 
 
-def add_colab(auth="oauth2"):
-    """Add the single Colab runtime account and select its L4-sized default model."""
+def add_colab(auth="oauth2", gpu=common.DEFAULT_COLAB_GPU):
+    """Add the single Colab runtime account (GPU `gpu`) and select the Colab default model."""
     from . import setup
     if auth not in ("oauth2", "adc"):
         raise AccountError("Colab auth must be oauth2 or adc")
-    entry = {"name": "colab", "provider": "colab", "auth": auth}
+    if gpu not in common.COLAB_GPUS:
+        raise AccountError("Colab GPU must be one of: " + ", ".join(common.COLAB_GPUS))
+    entry = setup.colab_account(auth, gpu)
     with common.state_lock():
         txt = common.CONFIG_FILE.read_text(encoding="utf-8")
         # checked under the lock so two concurrent adds cannot both pass

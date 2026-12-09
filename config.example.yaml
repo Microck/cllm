@@ -16,8 +16,8 @@
 #   (none)  a legacy wrapper script named like the account (kg1..kgN on PATH or ~/.local/bin)
 #
 # Runtime provider per account (`provider:`; an entry without one is a Kaggle account):
-#   colab   one L4 per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
-#           (the CLI's --auth) and `gpu: L4`. Uses Colab compute units, not Kaggle quota. `kllm init` adds it by
+#   colab   one GPU per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
+#           (the CLI's --auth) and `gpu: T4|L4|A100|H100|G4` (default L4). Uses Colab compute units, not Kaggle quota. `kllm init` adds it by
 #           default. POSIX hosts only (OpenSSH).
 #   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
 #   - {name: colab, provider: colab, auth: adc}

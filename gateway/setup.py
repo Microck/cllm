@@ -20,7 +20,7 @@ def _reachable(url, timeout=5):
         return False
 
 
-COLAB_MODEL = "qwen4-35b-a3b-cyber"       # default model when Colab (one L4) is the primary runtime
+COLAB_MODEL = "qwen4-35b-a3b-cyber"       # default model when Colab is the primary runtime (sized for an L4 and up)
 
 
 def prerequisites(network=True, provider="colab"):
@@ -80,7 +80,7 @@ def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=No
         lines = []
         for a in accounts:
             lines.append("  - {" + ", ".join(f"{k}: {json.dumps(str(a[k]))}" for k in
-                         ("name", "provider", "auth", "user", "kaggle_json", "access_token", "kaggle_home")
+                         ("name", "provider", "auth", "gpu", "user", "kaggle_json", "access_token", "kaggle_home")
                          if a.get(k)) + "}")
         block = "accounts:\n" + "\n".join(lines) + "\n"
         txt, n = re.subn(r"^accounts:\n(?:[ \t]+.*\n|[ \t]*\n)*?(?=^\S|\Z)", lambda m: block + "\n", txt, count=1, flags=re.M)
@@ -258,15 +258,15 @@ def ensure_config(root=None, log=print, allow_empty=False):
 
 
 # ---- the wizard ------------------------------------------------------------------------
-def colab_account(auth="oauth2"):
-    """The accounts entry for a Colab runtime: the colab CLI holds the sign-in, so there is nothing else to store."""
-    return {"name": "colab", "provider": "colab", "auth": auth}
+def colab_account(auth="oauth2", gpu=common.DEFAULT_COLAB_GPU):
+    """The accounts entry for a Colab runtime: the colab CLI holds the sign-in, so only auth and GPU are stored."""
+    return {"name": "colab", "provider": "colab", "auth": auth, "gpu": gpu}
 
 
 def ask_provider(ask, log):
     """The setup picker's runtime question. Colab is the recommended default; Kaggle stays selectable."""
     log("\n== Runtime ==\n"
-        "  1) Colab   one L4 GPU (24 GB) through the colab CLI; uses your Colab compute units (recommended)\n"
+        "  1) Colab   one GPU (L4 by default) through the colab CLI; uses your Colab compute units (recommended)\n"
         "  2) Kaggle  two T4 GPUs (2x15 GB), free 30 h per week per phone-verified account")
     while True:
         a = ask("Runtime [1]: ").strip().lower()
@@ -277,19 +277,36 @@ def ask_provider(ask, log):
         log("  answer 1 (Colab) or 2 (Kaggle)")
 
 
+def ask_colab_gpu(ask, log):
+    """The Colab GPU question. Bigger GPUs run bigger models and spend compute units faster."""
+    gpus = ", ".join(f"{g} {gb:g} GB" for g, gb in common.COLAB_GPUS.items())
+    while True:
+        a = ask(f"Colab GPU [{common.DEFAULT_COLAB_GPU}] ({gpus}): ").strip().upper()
+        if not a:
+            return common.DEFAULT_COLAB_GPU
+        if a in common.COLAB_GPUS:
+            return a
+        log("  answer one of: " + ", ".join(common.COLAB_GPUS))
+
+
 def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=None, no_gist=False,
              api_key=None, force=False, interactive=False, network=True, log=print,
-             ask=input, ask_secret=getpass.getpass, allow_empty=False, provider="colab", colab_auth="oauth2"):
+             ask=input, ask_secret=getpass.getpass, allow_empty=False, provider="colab", colab_auth="oauth2",
+             colab_gpu=common.DEFAULT_COLAB_GPU):
     """Create <root>/config.yaml. Returns a summary dict.
-    `provider`: the primary runtime, colab (default) or kaggle; asked for when interactive.
+    `provider`: the primary runtime, colab (default) or kaggle; asked for when interactive, with `colab_gpu`.
     `accounts`: Kaggle account specs (see parse_account). They only launch while the runtime is kaggle."""
     root = pathlib.Path(root or common.ROOT)
     if provider not in common.PROVIDERS:
         raise ValueError(f"provider must be one of: {', '.join(common.PROVIDERS)}")
+    if colab_gpu not in common.COLAB_GPUS:
+        raise ValueError(f"Colab GPU must be one of: {', '.join(common.COLAB_GPUS)}")
     root.mkdir(parents=True, exist_ok=True)
     cfg_path = root / "config.yaml"
     if interactive:
         provider = ask_provider(ask, log)
+        if provider == "colab":
+            colab_gpu = ask_colab_gpu(ask, log)
     log("== prerequisites ==")
     bad = 0
     for name, ok, detail, fix, required in prerequisites(network, provider):
@@ -321,7 +338,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
             except ValueError as e:
                 log(f"  ! {e}")
     if provider == "colab":
-        accts.insert(0, colab_account(colab_auth))
+        accts.insert(0, colab_account(colab_auth, colab_gpu))
     if not accts and not allow_empty:
         raise ValueError(NO_KAGGLE_HELP + "\n  (or pass --account /path/to/kaggle.json)")
 

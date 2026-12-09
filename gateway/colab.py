@@ -1,23 +1,23 @@
-"""Colab runtime provider: one named Colab session (one L4) per launch, driven through the `colab` CLI.
+"""Colab runtime provider: one named Colab session (one GPU, L4 by default) per launch, driven through the `colab` CLI.
 
 Kaggle runs a pushed kernel on its own; Colab has no push. A Colab runtime lives only while a client holds it, so
 each launch starts a small detached runner (`python -m gateway.colab`) that:
-  1. allocates the session (`colab new -s NAME --gpu L4`), retrying only while the L4 pool is full,
+  1. allocates the session (`colab new -s NAME --gpu GPU`), retrying only while that GPU pool is full,
   2. opens one SSH connection through `colab ssh --proxy-mode --rm`, copies the SAME rendered kernel kllm pushes to
      Kaggle into /content/kllm and runs it; from then on the kernel announces itself over rendezvous and opens its
      tunnel exactly like on Kaggle, so the relay, supervisor, rotation and idle stop need no Colab-specific code,
   3. always stops its own session when the kernel exits, the connection drops, or it is told to stop.
-Capacity policy stays in the scheduler: a runner waiting for an L4 shows as QUEUED, and the planner cancels or keeps
+Capacity policy stays in the scheduler: a runner waiting for a GPU shows as QUEUED, and the planner cancels or keeps
 it like a queued Kaggle kernel.
 
 Account entry: `{name: colab, provider: colab}`; optional `auth: adc|oauth2` (the colab CLI's own sign-in) and
-`gpu: L4`. POSIX only: the runner needs OpenSSH and signals.
+`gpu: T4|L4|A100|H100|G4` (common.COLAB_GPUS, default L4). POSIX only: the runner needs OpenSSH and signals.
 """
 import argparse, dataclasses, os, pathlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ALLOCATE_TIMEOUT = 360        # one `colab new` attempt; a full pool can hold the request this long
 RETRY_SECONDS = 30            # between allocation attempts while the pool is full
-# Only these mean "no L4 free right now" (HTTP 502/503/504 while allocating, an explicit refusal, a timeout).
+# Only these mean "no GPU free right now" (HTTP 502/503/504 while allocating, an explicit refusal, a timeout).
 # Anything else (sign-in, entitlement) fails at once: retrying cannot fix it.
 CAPACITY_ERROR = re.compile(r"while allocating|Allocation refused|Service Unavailable|timed out", re.I)
 WORKDIR = "/content/kllm"     # what the kernel uses instead of /kaggle/working
@@ -179,7 +179,7 @@ def _live_session_names(session) -> set[str] | None:
 
 
 def status(acct, record):
-    """Kaggle-compatible status: RUNNING (session up) | QUEUED (runner still waiting for an L4) | COMPLETE | UNKNOWN."""
+    """Kaggle-compatible status: RUNNING (session up) | QUEUED (runner still waiting for a GPU) | COMPLETE | UNKNOWN."""
     if not record.get("kernel_ref"):
         return "COMPLETE"                     # the launch failed before it named a session
     session = session_for(acct, record["kernel_ref"])

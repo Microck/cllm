@@ -246,6 +246,29 @@ def selected_runtime(cfg=None):
         return cfg["runtime"]
     return "colab" if any(account_provider(a.get("name"), cfg) == "colab" for a in cfg.get("accounts") or []) else "kaggle"
 
+# GPUs a Colab runtime can ask for (`colab new --gpu`), with the VRAM llama.cpp can use on each. TPUs are left out:
+# llama.cpp cannot use them. Kaggle has no choice: every kernel gets two T4s.
+COLAB_GPUS = {"T4": 15, "L4": 22.5, "A100": 40, "H100": 80, "G4": 96}
+DEFAULT_COLAB_GPU = "L4"
+KAGGLE_HW = ("2xT4", 30, 2)
+
+
+def colab_gpu(cfg=None):
+    """GPU type the Colab account asks for (`gpu:` on its accounts entry), L4 when unset."""
+    cfg = cfg if cfg is not None else load_config()
+    acct = next((a for a in cfg.get("accounts") or [] if account_provider(a.get("name"), cfg) == "colab"), {})
+    return acct.get("gpu") or DEFAULT_COLAB_GPU
+
+
+def hardware(cfg=None):
+    """(label, usable VRAM in GB, GPU count) of the selected runtime. Model fit checks size against this."""
+    cfg = cfg if cfg is not None else load_config()
+    if selected_runtime(cfg) == "kaggle":
+        return KAGGLE_HW
+    gpu = colab_gpu(cfg)
+    return gpu, COLAB_GPUS.get(gpu, COLAB_GPUS[DEFAULT_COLAB_GPU]), 1
+
+
 def kaggle_metered(account, cfg=None):
     """Does this account spend Kaggle's weekly GPU quota? Colab sessions bill Colab compute units instead."""
     return account_provider(account, cfg) == "kaggle"
