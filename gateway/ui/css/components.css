@@ -1,4 +1,4 @@
-/* Every component in BRAND_KIT.md, prefix k-. Only tokens.css values. Only transform and opacity animate. */
+/* Every panel component, prefix k-. Only tokens.css values. Only transform and opacity animate. */
 
 /* ---- shell -------------------------------------------------------------------------------------------- */
 .k-app { display: grid; grid-template-columns: var(--k-sidebar) minmax(0, 1fr); height: 100vh; overflow: hidden;

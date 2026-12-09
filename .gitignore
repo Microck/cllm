@@ -44,8 +44,6 @@ benchmarks/*
 swarm/benchmarks/*
 !swarm/benchmarks/__init__.py
 !swarm/benchmarks/benchmark_big_swarm_models.py
-docs/redesign/*
-!docs/redesign/tokens.css
 *.ipynb
 *.gguf
 *.safetensors
@@ -56,10 +54,6 @@ docs/redesign/*
 *.tgz
 
 # README images
-!docs/assets/
-!docs/assets/**
-!site/assets/
-!site/assets/**
 !gateway/assets/
 !gateway/assets/**
 !.github/assets/

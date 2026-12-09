@@ -114,10 +114,6 @@ run `cllm doctor`. it checks the relay, the GPU pool, context size, tool calls a
 
 cllm is a fork of [kllm](https://github.com/SANTHAN-KUMAR/kllm) by SANTHAN-KUMAR, which built the relay, the Kaggle kernel, the panel and almost everything else here. this fork adds Google Colab as a runtime, a GPU picker that sizes models to the selected GPU, and the cllm name. the [changelog](CHANGELOG.md) lists the changes.
 
-## contributing
-
-see [CONTRIBUTING.md](CONTRIBUTING.md). report security problems privately as described in [SECURITY.md](SECURITY.md).
-
 ## license
 
 MIT, see [LICENSE](LICENSE).

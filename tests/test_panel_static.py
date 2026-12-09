@@ -18,7 +18,6 @@ def test_no_external_resources_or_dialogs():
         assert not re.search(r"\b(?:window\.)?(?:alert|confirm|prompt)\(", t), p
     assert "visibilityState" in JS or "document.hidden" in JS
     assert "prefers-color-scheme" in SRC[UI / "css" / "tokens.css"]
-    assert (UI / "css" / "tokens.css").read_text(encoding="utf-8") == (ROOT / "docs" / "redesign" / "tokens.css").read_text(encoding="utf-8")
     assert all((UI / "fonts" / f).stat().st_size > 10000 for f in ("geist.woff2", "geist-mono.woff2", "inter-tight.woff2"))
 
 

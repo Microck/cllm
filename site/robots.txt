@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://santhan-kumar.github.io/kllm/sitemap.xml
