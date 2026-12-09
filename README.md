@@ -1,13 +1,14 @@
-<p align="center">
-  <img src=".github/assets/logo.png" width="140" alt="kllm-colab logo">
-</p>
-
-<h1 align="center">kllm-colab</h1>
-
-<p align="center">
-  <a href="https://github.com/Microck/kllm-colab/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Microck/kllm-colab/tests.yml?branch=main&style=flat-square&label=tests&color=000000" alt="tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-mit-000000?style=flat-square" alt="license"></a>
-</p>
+<div align="center">
+  <img src=".github/assets/logo.png" width="128" height="128" alt="cllm logo">
+  <h1>cllm</h1>
+  <p>open-weight models on a Colab or Kaggle GPU, served as a local OpenAI-compatible endpoint.</p>
+  <p>
+    <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/license/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="license"></picture></a>
+    <a href="pyproject.toml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/python-3.10%2B.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/python-3.10%2B.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="python 3.10+"></picture></a>
+    <a href="https://github.com/Microck/cllm/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/last-commit/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/last-commit/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="last commit"></picture></a>
+    <a href="https://github.com/SANTHAN-KUMAR/kllm"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/fork%20of-kllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/fork%20of-kllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="fork of SANTHAN-KUMAR/kllm"></picture></a>
+  </p>
+</div>
 
 ---
 
@@ -18,7 +19,7 @@
 ## install
 
 ```bash
-uv tool install git+https://github.com/Microck/kllm-colab   # or: pipx install git+https://...
+uv tool install git+https://github.com/Microck/cllm   # or: pipx install git+https://...
 ```
 
 then set up one runtime.
