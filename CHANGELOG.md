@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-09)
 
 - Renamed to cllm: the commands are `cllm` and `claude-cllm`, clients ask for model `cllm`, config lives in
   `~/.config/cllm` (`CLLM_ROOT`), and the service is `cllm.service`. Move an existing install by hand: stop
