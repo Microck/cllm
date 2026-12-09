@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/kllm-colab-logo.png" width="120" alt="kllm-colab logo">
+  <img src=".github/assets/logo.png" width="140" alt="kllm-colab logo">
 </p>
 
 <h1 align="center">kllm-colab</h1>
@@ -11,33 +11,64 @@
 
 ---
 
-`kllm` gives opencode, Claude Code and any OpenAI-compatible client a local endpoint backed by a GPU in the cloud. the first request starts a Colab L4 (or Kaggle's two T4s), waits through the cold start, and the GPU stops itself after 25 idle minutes. this is a fork of [SANTHAN-KUMAR/kllm](https://github.com/SANTHAN-KUMAR/kllm) that adds Colab as a runtime.
+`kllm` runs open-weight models on a free or low-cost cloud GPU and gives you a local OpenAI-compatible endpoint for opencode, Claude Code or your own code. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works. this is a fork of [SANTHAN-KUMAR/kllm](https://github.com/SANTHAN-KUMAR/kllm) that adds Google Colab as a runtime next to Kaggle.
 
 [how it works](docs/how-it-works.md) | [models](docs/models.md) | [configuration](docs/configuration.md) | [troubleshooting](docs/troubleshooting.md)
 
-## quickstart
-
-install [google-colab-cli](https://pypi.org/project/google-colab-cli/) and sign in once with `colab new`, then:
+## install
 
 ```bash
-uv tool install git+https://github.com/Microck/kllm-colab
-kllm init                # pick colab (default) or kaggle
-kllm install-service     # relay + panel on http://127.0.0.1:8080
+uv tool install git+https://github.com/Microck/kllm-colab   # or: pipx install git+https://...
 ```
 
-point your client at `http://127.0.0.1:8080/v1` with model `kllm`, or run `opencode -m kllm/kllm`.
+then set up one runtime.
+
+### colab
+
+uses one L4 (24 GB) and spends your Colab compute units. install the [colab cli](https://pypi.org/project/google-colab-cli/) and sign in once:
+
+```bash
+uv tool install google-colab-cli
+colab usage                        # signs you in and shows your compute units
+kllm init --provider colab         # add --colab-auth adc if you use gcloud credentials
+```
+
+### kaggle
+
+uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. you need a phone-verified Kaggle account. create a token at kaggle.com → settings → api → create new token, then either paste it into the panel on first run or:
+
+```bash
+kllm init --provider kaggle --account ~/.kaggle/kaggle.json
+```
+
+read Kaggle's [acceptable use policy](https://www.kaggle.com/aup) first: it forbids server farming, and a persistent inference endpoint comes close.
+
+## run
+
+```bash
+kllm install-service               # or: kllm serve
+```
+
+the relay and panel live at `http://127.0.0.1:8080`. point any client at `http://127.0.0.1:8080/v1` with model `kllm`, or run `opencode -m kllm/kllm`. `claude-kllm` starts Claude Code on the same endpoint.
+
+## models
+
+```bash
+kllm models                                  # what's installed
+kllm add org/Some-Model-GGUF:Q4_K_M --default
+```
+
+pick a quant that fits: about 20 GB of weights on a Colab L4, about 28 GB on Kaggle's T4s, leaving room for the context cache. gated repos need `hf_token` in `config.yaml`.
 
 ## runtimes
 
 | | colab | kaggle |
 | --- | --- | --- |
 | gpu | one L4, 24 GB | two T4s, 2x16 GB |
-| billed as | colab compute units | 30 h per week, free |
-| default model | `qwen4-35b-a3b-cyber` (98k context) | `qwen3.6-35b-abliterated` |
+| cost | colab compute units | free, about 30 h per week |
+| cold start | about 7 min | 8 to 20 min, longer when Kaggle queues |
 
-only the selected runtime ever launches. switch it in the panel under settings, or set `runtime:` in `config.yaml`. on a Colab L4 the first answer arrives about 7 minutes after a cold start, then runs at about 54 tokens/s.
-
-kaggle's terms forbid using notebooks as a server farm, and a persistent inference endpoint is close to that, so read their [acceptable use policy](https://www.kaggle.com/aup) before choosing it.
+only the selected runtime ever launches. switch it in the panel under settings, or with `runtime:` in `config.yaml`.
 
 ## license
 
