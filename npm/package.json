@@ -1,5 +1,5 @@
 {
-  "name": "cllm",
+  "name": "@microck/cllm",
   "version": "0.4.0",
   "description": "Open-weight models on a Colab or Kaggle GPU, served as a local OpenAI-compatible endpoint",
   "license": "MIT",
