@@ -1,4 +1,4 @@
-"""kllm ComfyUI video runtime (Wan2.2 on Kaggle 2x T4). Embedded into server_kernel.py by the orchestrator
+"""cllm ComfyUI video runtime (Wan2.2 on Kaggle 2x T4). Embedded into server_kernel.py by the orchestrator
 when a models.yaml entry has `runtime: comfyui`; started by the kernel via start(cfg, port, log, ntfy).
 
 Serves (behind the kernel's keep-alive proxy, so 20+ minute requests survive Cloudflare):
@@ -108,7 +108,7 @@ class Runtime:
         self.opts = cfg.get("opts") or {}
         self.root = "/kaggle/tmp" if os.path.isdir("/kaggle") else "/tmp"
         self.comfy = os.path.join(self.root, "ComfyUI")
-        self.out = os.path.join(self.root, "kllm_video_out")
+        self.out = os.path.join(self.root, "cllm_video_out")
         self.port = 8188
         self.proc = None
         self.lock = threading.Lock()          # one generation at a time (both GPUs are used by each job)
@@ -153,9 +153,9 @@ class Runtime:
                         self.sh([sys.executable, "-m", "pip", "install", "-q", "--no-input"] + lines, check=False)
         if self.use_ray:
             self.patch_raylight(os.path.join(self.comfy, "custom_nodes", "raylight"))
-        nodes_src = self.cfg.get("_kllm_nodes_src")
+        nodes_src = self.cfg.get("_cllm_nodes_src")
         if nodes_src:
-            open(os.path.join(self.comfy, "custom_nodes", "kllm_nodes.py"), "w").write(nodes_src)
+            open(os.path.join(self.comfy, "custom_nodes", "cllm_nodes.py"), "w").write(nodes_src)
 
     def free_gb(self):
         return shutil.disk_usage(self.root).free / 1e9
@@ -206,10 +206,10 @@ class Runtime:
         shutil.move(os.path.realpath(p), dst)
         self.log("downloaded %s (%.0fs)" % (os.path.basename(f), time.time() - t))
 
-    RAY_DROP_MARK = "# kllm: KLLM_RAY_DROP"
+    RAY_DROP_MARK = "# cllm: CLLM_RAY_DROP"
 
     def patch_raylight(self, d):
-        """Make RayWorker.clear_sampling_vram drop the model instead of offloading it to host RAM when KLLM_RAY_DROP=1.
+        """Make RayWorker.clear_sampling_vram drop the model instead of offloading it to host RAM when CLLM_RAY_DROP=1.
         P14 memtrace: after sampling, both workers run unload_all_models + unpatch_model(device_to=cpu), copying ~11 GB of
         GPU weights each into anonymous host RAM at the same moment -> 30 GB cgroup limit -> worker killed (staged replace)."""
         f = os.path.join(d, "src", "raylight", "distributed_worker", "ray_worker.py")
@@ -223,7 +223,7 @@ class Runtime:
         if not m or "def _free_current_model" not in src:
             self.log("raylight patch: anchor not found, leaving Raylight unpatched")
             return False
-        block = ('        if os.environ.get("KLLM_RAY_DROP") == "1":   %s\n'
+        block = ('        if os.environ.get("CLLM_RAY_DROP") == "1":   %s\n'
                  '            self._free_current_model()\n'
                  '            self.cached_base_model = None\n'
                  '            if hasattr(self, "_invalidate_non_fsdp_cache"):\n'
@@ -232,7 +232,7 @@ class Runtime:
                  '            torch.cuda.empty_cache()\n'
                  '            return\n') % self.RAY_DROP_MARK
         open(f, "w").write(src[:m.end()] + block + src[m.end():])
-        self.log("raylight patched: clear_sampling_vram drops weights when KLLM_RAY_DROP=1")
+        self.log("raylight patched: clear_sampling_vram drops weights when CLLM_RAY_DROP=1")
         return True
 
     def comfy_mem_flags(self):
@@ -279,7 +279,7 @@ class Runtime:
         # Ray's OOM killer defaults to 95% of the 30 GB limit; Raylight's window/expert switches spike briefly above it.
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", RAY_memory_usage_threshold="0.985")
         # replace on Raylight: drop sampled weights instead of offloading them (i2v keeps them: same model across windows)
-        env["KLLM_RAY_DROP"] = "1" if getattr(self, "next_mode", None) == "replace" and self.opts.get("ray_drop", True) else "0"
+        env["CLLM_RAY_DROP"] = "1" if getattr(self, "next_mode", None) == "replace" and self.opts.get("ray_drop", True) else "0"
         self.comfy_log = os.path.join(self.root, "comfy.log")
         self.proc = subprocess.Popen([sys.executable, "main.py", "--listen", "127.0.0.1", "--port", str(self.port), "--disable-auto-launch",
                                       "--preview-method", "none", "--output-directory", self.out] + self.comfy_mem_flags(),
@@ -389,7 +389,7 @@ class Runtime:
         self.free()
 
     def run_graph(self, g, timeout=7200):
-        pid = self._req("/prompt", {"prompt": g, "client_id": "kllm"})["prompt_id"]
+        pid = self._req("/prompt", {"prompt": g, "client_id": "cllm"})["prompt_id"]
         t = time.time()
         while time.time() - t < timeout:
             h = self._req("/history/" + pid)
@@ -588,7 +588,7 @@ class Runtime:
 
     def _retag_namespace(self, g):
         if "ri" in g:
-            g["ri"]["inputs"]["ray_cluster_namespace"] = "kllm%d" % self.ray_gen
+            g["ri"]["inputs"]["ray_cluster_namespace"] = "cllm%d" % self.ray_gen
         return g
 
     def _prep_video(self, src, dst, W, H, ss, frames):
@@ -602,7 +602,7 @@ class Runtime:
 
     # ------------------------------------------------------------------ graphs
     def _ray_init(self, g):
-        g["ri"] = {"class_type": "RayInitializer", "inputs": {"ray_cluster_address": "local", "ray_cluster_namespace": "kllm%d" % self.ray_gen, "GPU": 2,
+        g["ri"] = {"class_type": "RayInitializer", "inputs": {"ray_cluster_address": "local", "ray_cluster_namespace": "cllm%d" % self.ray_gen, "GPU": 2,
                    "ulysses_degree": 2, "ring_degree": 1, "cfg_degree": 1, "dp_degree": 1, "sync_ulysses": False,
                    "clear_vram_after_sampling": True, "FSDP": False, "FSDP_CPU_OFFLOAD": False,
                    "XFuser_attention": "TORCH_EFFICIENT", "skip_comm_test": True, "use_mmap": True}}
@@ -625,7 +625,7 @@ class Runtime:
         return ["u_" + tag, 0]
 
     def _native_model(self, g, tag, unet, loras, shift=None, device=None):
-        g["u_" + tag] = {"class_type": "KllmUnetLoaderGGUF", "inputs": {"unet_name": unet}}
+        g["u_" + tag] = {"class_type": "CllmUnetLoaderGGUF", "inputs": {"unet_name": unet}}
         cur = ["u_" + tag, 0]
         for i, (name, w) in enumerate(loras):
             nid = "l_%s_%d" % (tag, i)
@@ -749,15 +749,15 @@ class Runtime:
             "trk": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["v", 0], "model": ["sam", 0], "conditioning": ["samtxt", 0],
                                                                  "detection_threshold": 0.4, "max_objects": 1, "detect_interval": 1}},
             "m0": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["trk", 0], "object_indices": "0"}},
-            "pose": {"class_type": "KllmPoseFromMask", "inputs": {"model": ["pm", 0], "images": ["v", 0], "masks": ["m0", 0], "width": W, "height": H, "face_padding": 0}},
-            "cm": {"class_type": "KllmCompleteMask", "inputs": {"masks": ["m0", 0], "pose_data": ["pose", 0], "head_up": 1.4, "head_side": 0.9,
+            "pose": {"class_type": "CllmPoseFromMask", "inputs": {"model": ["pm", 0], "images": ["v", 0], "masks": ["m0", 0], "width": W, "height": H, "face_padding": 0}},
+            "cm": {"class_type": "CllmCompleteMask", "inputs": {"masks": ["m0", 0], "pose_data": ["pose", 0], "head_up": 1.4, "head_side": 0.9,
                                                                 "limb_scale": 0.0, "min_score": 0.3}},
             # every other tracked person (client, bystanders) is subtracted from the edit mask (e14: limbs over the
             # client's head otherwise regenerate the client with the reference face)
             "samp": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["sam", 1], "text": "person"}},
             "trkp": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["v", 0], "model": ["sam", 0], "conditioning": ["samp", 0],
                                                                   "detection_threshold": 0.4, "max_objects": 8, "detect_interval": 2}},
-            "prot": {"class_type": "KllmProtectOthers", "inputs": {"mask": ["cm", 0], "target_mask": ["m0", 0], "others_track": ["trkp", 0],
+            "prot": {"class_type": "CllmProtectOthers", "inputs": {"mask": ["cm", 0], "target_mask": ["m0", 0], "others_track": ["trkp", 0],
                                                                     "iou_max": 0.3, "protect_grow": 6}},
             "grow": {"class_type": "GrowMaskWithBlur", "inputs": {"mask": ["skirt", 0] if req.get("outfit") == "long" else ["prot", 0], "expand": 10, "incremental_expandrate": 0.0, "tapered_corners": True,
                                                                   "flip_input": False, "blur_radius": 0.0, "lerp_alpha": 1.0, "decay_factor": 1.0, "fill_holes": False}},
@@ -767,7 +767,7 @@ class Runtime:
                                                              "body_stick_width": -1, "hand_stick_width": -1, "draw_head": True}},
         }
         if req.get("outfit") == "long":   # long garment in the reference: give the model a flared skirt region
-            g["skirt"] = {"class_type": "KllmSkirtMask", "inputs": {"mask": ["prot", 0], "pose_data": ["pose", 0], "hip_scale": 1.5,
+            g["skirt"] = {"class_type": "CllmSkirtMask", "inputs": {"mask": ["prot", 0], "pose_data": ["pose", 0], "hip_scale": 1.5,
                                                                      "hem_scale": 2.6, "min_score": 0.3}}
         if staged:   # stage 2: load the preprocessed control videos instead of recomputing them
             for k in self.PREP_NODES:
@@ -831,7 +831,7 @@ class Runtime:
             "m0": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["trk", 0], "object_indices": "0"}},
             "grow": {"class_type": "GrowMaskWithBlur", "inputs": {"mask": ["m0", 0], "expand": 40, "incremental_expandrate": 0.0, "tapered_corners": True,
                                                                    "flip_input": False, "blur_radius": 12.0, "lerp_alpha": 1.0, "decay_factor": 1.0, "fill_holes": True}},
-            "crop": {"class_type": "KllmMaskBBoxCrop", "inputs": {"image": ["f0", 0], "mask": ["m0", 0], "margin": 0.35}},
+            "crop": {"class_type": "CllmMaskBBoxCrop", "inputs": {"image": ["f0", 0], "mask": ["m0", 0], "margin": 0.35}},
             "qclip": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_2.5_vl_7b_fp8_scaled.safetensors", "type": "qwen_image", "device": "default"}},
             "qvae": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
             "qunet": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "qwen-image-edit-2511-Q4_K_M.gguf"}},
@@ -847,7 +847,7 @@ class Runtime:
                                                           "scheduler": "simple", "positive": ["qpos", 0], "negative": ["qneg", 0],
                                                           "latent_image": ["qlat", 0], "denoise": 1.0}},
             "qdec": {"class_type": "VAEDecode", "inputs": {"samples": ["qks", 0], "vae": ["qvae", 0]}},
-            "paste": {"class_type": "KllmPasteCrop", "inputs": {"dest": ["f0", 0], "src": ["qdec", 0], "bbox": ["crop", 1], "mask": ["grow", 0]}},
+            "paste": {"class_type": "CllmPasteCrop", "inputs": {"dest": ["f0", 0], "src": ["qdec", 0], "bbox": ["crop", 1], "mask": ["grow", 0]}},
             "save": {"class_type": "SaveImage", "inputs": {"images": ["paste", 0], "filename_prefix": tag + "_kf/f"}},
         }
 
@@ -877,13 +877,13 @@ class Runtime:
                 "m0": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["trk", 0], "object_indices": "0"}},
                 "pm": {"class_type": "OnnxDetectionModelLoader", "inputs": {"vitpose_model": "vitpose_h_wholebody_model.onnx", "yolo_model": "yolov10m.onnx",
                                                                              "onnx_device": "CUDAExecutionProvider"}},
-                "pose": {"class_type": "KllmPoseFromMask", "inputs": {"model": ["pm", 0], "images": ["v", 0], "masks": ["m0", 0], "width": W, "height": H, "face_padding": 0}},
-                "cm": {"class_type": "KllmCompleteMask", "inputs": {"masks": ["m0", 0], "pose_data": ["pose", 0], "head_up": 1.4, "head_side": 0.9,
+                "pose": {"class_type": "CllmPoseFromMask", "inputs": {"model": ["pm", 0], "images": ["v", 0], "masks": ["m0", 0], "width": W, "height": H, "face_padding": 0}},
+                "cm": {"class_type": "CllmCompleteMask", "inputs": {"masks": ["m0", 0], "pose_data": ["pose", 0], "head_up": 1.4, "head_side": 0.9,
                                                                     "limb_scale": 0.0, "min_score": 0.3}},
-                "sk": {"class_type": "KllmSkirtMask", "inputs": {"mask": ["cm", 0], "pose_data": ["pose", 0], "hip_scale": 1.5, "hem_scale": 2.6, "min_score": 0.3}},
+                "sk": {"class_type": "CllmSkirtMask", "inputs": {"mask": ["cm", 0], "pose_data": ["pose", 0], "hip_scale": 1.5, "hem_scale": 2.6, "min_score": 0.3}},
                 "drw": {"class_type": "DrawViTPose", "inputs": {"pose_data": ["pose", 0], "width": W, "height": H, "retarget_padding": 0,
                                                                  "body_stick_width": -1, "hand_stick_width": -1, "draw_head": True}},
-                "hy": {"class_type": "KllmHybridControl", "inputs": {"depth": ["dr", 0], "pose": ["drw", 0], "mask": ["sk", 0], "feather": 6}},
+                "hy": {"class_type": "CllmHybridControl", "inputs": {"depth": ["dr", 0], "pose": ["drw", 0], "mask": ["sk", 0], "feather": 6}},
             })
             g["vc"]["inputs"]["control_video"] = ["hy", 0]
         if anchor_image:   # frame 0 = the cast keyframe (kept, mask 0); frames 1.. = control. No VACE reference image:
@@ -977,7 +977,7 @@ def _handler(rt, api_key, model_key):
             if not self._authed():
                 return
             if path in ("/v1/models", "/models"):
-                return self._send(200, {"object": "list", "data": [{"id": model_key, "object": "model", "owned_by": "kllm", "kind": "video",
+                return self._send(200, {"object": "list", "data": [{"id": model_key, "object": "model", "owned_by": "cllm", "kind": "video",
                                                                      "runtime": "comfyui", "modes": ["i2v", "replace", "recreate"]}]})
             self._err(404, "unknown path %s" % path, "not_found")
 

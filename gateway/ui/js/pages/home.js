@@ -14,7 +14,7 @@ export function quotaStrip(accounts, runningSet) {
 }
 
 export function poolHours(b) {
-  // headline formula: sum of left_h over enabled accounts kllm may launch on (account_allow_prefixes)
+  // headline formula: sum of left_h over enabled accounts cllm may launch on (account_allow_prefixes)
   return b.accounts.filter(a => !a.disabled && a.allowed !== false && a.provider === "kaggle").reduce((s, a) => s + Math.max(0, a.left_h), 0);
 }
 

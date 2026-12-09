@@ -1,4 +1,4 @@
-"""kllm-swarm: Distributed MoE Pipeline & Wire Protocol for Multi-Account Kaggle Clusters.
+"""cllm-swarm: Distributed MoE Pipeline & Wire Protocol for Multi-Account Kaggle Clusters.
 
 Provides binary activation frame packing (Q8_0 compression), MoE expert routing
 amplification modeling, dynamic speculative depth selection, and GCP region/latency validation.
@@ -12,8 +12,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Sequence
 
-MAGIC_HEADER = b"KLLM"
-# Fixed 64-byte binary header with magic bytes 0x4B4C4C4D ("KLLM")
+MAGIC_HEADER = b"CLLM"
+# Fixed 64-byte binary header with magic bytes 0x4B4C4C4D ("CLLM")
 # 4s (magic) + 16s (req_id) + I (seq_id) + I (step_id) + H (stage_idx) + H (total_stages)
 # + H (num_tokens) + H (hidden_dim) + I (pos_offset) + I (flags) + 20s (reserved padding) = 64 bytes
 HEADER_STRUCT = struct.Struct("!4s16sIIHHHHII20s")

@@ -9,12 +9,12 @@ from tests.fakelog import make_records, write
 from tests.test_relay_media import Backend
 
 LOCAL = ("127.0.0.1", 50000)
-H = {"x-kllm-panel": "1"}
+H = {"x-cllm-panel": "1"}
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CONFIG = """# my config
 default_model: qwen3.6-35b-abliterated
-gateway_api_key: sk-kllm-supersecretvalue1234
+gateway_api_key: sk-cllm-supersecretvalue1234
 hf_token: hf_abcdef
 gist_token: ghp_zzzz
 relay_host: 127.0.0.1
@@ -85,7 +85,7 @@ def post(c, path, body=None, **kw):
 # ---- guard -----------------------------------------------------------------------------------------------
 def test_state_changing_calls_need_the_panel_header_and_a_local_host(api):
     assert api.post("/admin/api/sessions/forget", json={"id": "x"}).status_code == 403
-    assert api.post("/admin/api/sessions/forget", json={"id": "x"}, headers={"x-kllm-panel": "1"}).status_code == 404
+    assert api.post("/admin/api/sessions/forget", json={"id": "x"}, headers={"x-cllm-panel": "1"}).status_code == 404
     assert api.get("/admin/api/config", headers={"host": "evil.example.com"}).status_code == 403
     assert api.get("/admin/api/config", headers={"host": "localhost:8080"}).status_code == 200
     assert api.get("/admin/api/config", headers={"host": "127.0.0.1:8080"}).status_code == 200
@@ -95,7 +95,7 @@ def test_state_changing_calls_need_the_panel_header_and_a_local_host(api):
 def test_whole_router_is_local_only_through_the_relay_app(api):
     remote = TestClient(relay.app, client=("203.0.113.9", 1234))
     for path in ("/admin/api/metrics", "/admin/api/config/key", "/admin/api/config/raw"):
-        assert remote.get(path, headers={"authorization": "Bearer sk-kllm-supersecretvalue1234"}).status_code in (401, 403)
+        assert remote.get(path, headers={"authorization": "Bearer sk-cllm-supersecretvalue1234"}).status_code in (401, 403)
     local = TestClient(relay.app, client=LOCAL)
     assert local.get("/admin/api/metrics").status_code == 200
 
@@ -558,8 +558,8 @@ def test_inspect_response_flags_non_abliterated_chat_models(api, monkeypatch):
 # ---- config -----------------------------------------------------------------------------------------------
 def test_config_view_key_rotate_and_raw_masking(api):
     v = api.get("/admin/api/config").json()
-    assert v["gateway_key_set"] and v["gateway_key_preview"] == "sk-kllm-...234" and "supersecret" not in json.dumps(v)
-    assert api.get("/admin/api/config/key").json()["key"] == "sk-kllm-supersecretvalue1234"
+    assert v["gateway_key_set"] and v["gateway_key_preview"] == "sk-cllm-...234" and "supersecret" not in json.dumps(v)
+    assert api.get("/admin/api/config/key").json()["key"] == "sk-cllm-supersecretvalue1234"
     raw = api.get("/admin/api/config/raw").json()
     assert raw["masked"] and "supersecret" not in raw["text"] and "hf_abcdef" not in raw["text"] and "ghp_zzzz" not in raw["text"]
     assert "gateway_api_key: ******** (set)" in raw["text"] and "sk-local" not in raw["text"]
@@ -568,7 +568,7 @@ def test_config_view_key_rotate_and_raw_masking(api):
     models = api.get("/admin/api/config/raw?file=models").json()
     assert "validate-3b" in models["text"] and not models["masked"]
     r = post(api, "/admin/api/config/rotate-key").json()
-    assert r["ok"] and r["key"].startswith("sk-kllm-") and len(r["key"]) > 30
+    assert r["ok"] and r["key"].startswith("sk-cllm-") and len(r["key"]) > 30
     assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["gateway_api_key"] == r["key"]
     assert api.get("/admin/api/config/key").json()["key"] == r["key"]
 
@@ -607,14 +607,14 @@ def test_config_set_whitelist_and_validation(api, monkeypatch):
                      ("accounts", []), ("relay_port", 1), ("desired_pool", 99), ("remote_enabled", "maybe")):
         assert post(api, "/admin/api/config/set", {"key": key, "value": val}).status_code == 400, key
     cfg = yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))
-    assert cfg["relay_port"] == 18199 and len(cfg["accounts"]) == 2 and cfg["gateway_api_key"].startswith("sk-kllm-super")
+    assert cfg["relay_port"] == 18199 and len(cfg["accounts"]) == 2 and cfg["gateway_api_key"].startswith("sk-cllm-super")
 
 
 # ---- diagnostics ------------------------------------------------------------------------------------------
-DOCTOR_OUT = """=== kllm doctor ===
+DOCTOR_OUT = """=== cllm doctor ===
   OK   account kg1                  json: /home/u/kaggle.json
   FAIL rendezvous gist              gist_id not set
-       -> kllm init --github-token <token>
+       -> cllm init --github-token <token>
   OK   relay                        http://127.0.0.1:8080
   FAIL generation speed             12 t/s
 1 problem(s)
@@ -624,12 +624,12 @@ DOCTOR_OUT = """=== kllm doctor ===
 def test_parse_doctor_output():
     checks, summary = admin_api.parse_doctor(DOCTOR_OUT.splitlines(True))
     assert [(c["ok"], c["name"]) for c in checks] == [(True, "account kg1"), (False, "rendezvous gist"), (True, "relay"), (False, "generation speed")]
-    assert checks[1]["fix"].startswith("kllm init") and checks[0]["detail"] == "json: /home/u/kaggle.json"
+    assert checks[1]["fix"].startswith("cllm init") and checks[0]["detail"] == "json: /home/u/kaggle.json"
     assert checks[3]["detail"] == "12 t/s" and summary == "1 problem(s)"
 
 
 def test_doctor_job_runs_once_and_reports(api):
-    script = "import time; print('=== kllm doctor ==='); print('  OK   relay                        up'); time.sleep(0.4); print('  FAIL pool   none'); print('       -> kllm up'); print('1 problem(s)')"
+    script = "import time; print('=== cllm doctor ==='); print('  OK   relay                        up'); time.sleep(0.4); print('  FAIL pool   none'); print('       -> cllm up'); print('1 problem(s)')"
     assert admin_api.start_doctor([sys.executable, "-c", script]) is True
     assert admin_api.start_doctor([sys.executable, "-c", script]) is False                # already running
     assert api.get("/admin/api/doctor").json()["running"] is True
@@ -638,8 +638,8 @@ def test_doctor_job_runs_once_and_reports(api):
         if not v["running"]: break
         time.sleep(0.1)
     assert not v["running"] and v["rc"] == 0 and v["failed"] == 1 and v["summary"] == "1 problem(s)"
-    assert [c["name"] for c in v["checks"]] == ["relay", "pool"] and v["checks"][1]["fix"] == "kllm up"
-    r = post(api, "/admin/api/doctor/run")           # real command: launches `kllm doctor`, which fails fast without a relay
+    assert [c["name"] for c in v["checks"]] == ["relay", "pool"] and v["checks"][1]["fix"] == "cllm up"
+    r = post(api, "/admin/api/doctor/run")           # real command: launches `cllm doctor`, which fails fast without a relay
     assert r.json()["ok"]
     for _ in range(100):
         if not api.get("/admin/api/doctor").json()["running"]: break
@@ -650,13 +650,13 @@ def test_service_log_journal_and_fallback(api, monkeypatch):
     calls = []
     def fake_run(cmd, **kw):
         calls.append(cmd)
-        return types.SimpleNamespace(returncode=0, stdout="2026-10-06T10:00:00+0530 host kllm[1]: hello\n2026-10-06T10:00:01+0530 host kllm[1]: world\n", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="2026-10-06T10:00:00+0530 host cllm[1]: hello\n2026-10-06T10:00:01+0530 host cllm[1]: world\n", stderr="")
     monkeypatch.setattr(admin_api.subprocess, "run", fake_run)
     v = api.get("/admin/api/logs/service?n=50").json()
     assert v["lines"][-1].endswith("world") and "journalctl" in v["source"]
-    assert calls[0][:4] == ["journalctl", "--user", "-u", "kllm"] and "50" in calls[0] and "--no-pager" in calls[0]
+    assert calls[0][:4] == ["journalctl", "--user", "-u", "cllm"] and "50" in calls[0] and "--no-pager" in calls[0]
     api.get("/admin/api/logs/service?unit=sshd;rm")
-    assert calls[-1][3] == "kllm"                                    # only whitelisted units
+    assert calls[-1][3] == "cllm"                                    # only whitelisted units
     api.get("/admin/api/logs/service?n=999999")
     assert "1000" in calls[-1]
     monkeypatch.setattr(admin_api.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("journalctl")))

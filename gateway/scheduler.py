@@ -1,10 +1,10 @@
 """
-kllm resource manager: Kaggle GPU kernels are the servers, conversations are the clients.
+cllm resource manager: Kaggle GPU kernels are the servers, conversations are the clients.
 
 Two halves, deliberately separated:
 
   Router  (lives in the relay, per request)
-    * resolves the requested model ("kllm" = whatever runs, a registry key = that model)
+    * resolves the requested model ("cllm" = whatever runs, a registry key = that model)
     * keeps a sticky session table: a conversation is placed ONCE on the least-loaded healthy
       backend of its model and stays there (its prompt cache lives there). It only moves when
       that backend dies or is retired. Adding a backend never moves existing conversations.
@@ -28,7 +28,7 @@ from . import common, media
 # configuration
 # ----------------------------------------------------------------------------------------
 DEFAULTS = {
-    "enabled": True,                 # demand-driven scaling; False = manual (kllm up/down only)
+    "enabled": True,                 # demand-driven scaling; False = manual (cllm up/down only)
     "min_backends": 0,               # always keep this many of the default model (panel "Always on")
     "max_backends": 3,               # never run more GPU kernels than this at once
     "sessions_per_backend": 2,       # conversations placed on one backend (placement, rebalance, autoscale demand)
@@ -68,7 +68,7 @@ def disabled_accounts(cfg):
 # ----------------------------------------------------------------------------------------
 # relay side: model resolution, sticky placement, load and demand
 # ----------------------------------------------------------------------------------------
-# Standard client model aliases (Anthropic, OpenAI, shorthands) mapped to canonical KLLM models
+# Standard client model aliases (Anthropic, OpenAI, shorthands) mapped to canonical CLLM models
 UNIVERSAL_ALIASES = {
     # Shorthands
     "nanbeige": "nanbeige4.3-33b-128k",

@@ -1,4 +1,4 @@
-"""kllm add / inspect_model: type detection, quant choice, ctx and VRAM estimates, models.yaml writing,
+"""cllm add / inspect_model: type detection, quant choice, ctx and VRAM estimates, models.yaml writing,
 CLI and panel endpoints. HuggingFace is faked at the single network seam (inspect_model._get)."""
 import json, struct, sys, pathlib
 import pytest, yaml
@@ -104,7 +104,7 @@ def test_quant_names():
 def test_split_files_are_grouped_and_junk_skipped():
     files = tree(("m-Q4_K_M-00001-of-00002.gguf", 10), ("m-Q4_K_M-00002-of-00002.gguf", 9),
                  ("m-Q8_0-00001-of-00002.gguf", 18),                      # incomplete: part 2 missing
-                 ("mmproj-F16.gguf", 1), ("m.imatrix.gguf", 1), ("m-Q2_K.gguf.part1of2", 5), ("README.md", 0))
+                 ("mmproj-F16.gguf", 1), ("m.imatrix.gguf", 1), ("m-LoRA.gguf", 0.07), ("m-Q2_K.gguf.part1of2", 5), ("README.md", 0))
     c, notes = im.group_ggufs(files)
     assert [(x["file"], x["size_gb"], x["parts"], x["quant"]) for x in c] == [("m-Q4_K_M-00001-of-00002.gguf", 19.0, 2, "Q4_K_M")]
     assert any("incomplete" in n for n in notes) and any("raw-split" in n for n in notes)
@@ -282,7 +282,7 @@ def test_image_to_video_is_refused(hf):
 
 
 # ---- unsupported / errors ------------------------------------------------------------------------
-def test_unsupported_repo_explains_what_kllm_runs(hf):
+def test_unsupported_repo_explains_what_cllm_runs(hf):
     repo(hf, "Qwen/Qwen3-0.6B", [("config.json", 0), ("model.safetensors", 1.2)])
     hf.add("/api/models?search=", [{"id": "Qwen/Qwen3-0.6B-GGUF"}, {"id": "other/Thing"}])
     with pytest.raises(im.InspectError) as e:
@@ -387,7 +387,7 @@ def test_cli_add_dry_run_then_write(hf, registry_backup, capsys):
     assert "image model, runtime diffusers" in out and "sdxl-turbo:" in out and common.MODELS_FILE.read_text(encoding="utf-8") == before
     cli.main(["add", "stabilityai/sdxl-turbo", "--name", "sdxl-t"])
     out = capsys.readouterr().out
-    assert "added 'sdxl-t'" in out and "kllm up --model sdxl-t" in out and "/v1/images/generations" in out
+    assert "added 'sdxl-t'" in out and "cllm up --model sdxl-t" in out and "/v1/images/generations" in out
     m = common.resolve_model("sdxl-t")
     assert media.kind(m) == "image" and media.runtime(m) == "diffusers"
     assert common.MODELS_FILE.read_text(encoding="utf-8").startswith(before)

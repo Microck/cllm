@@ -72,7 +72,7 @@ def problems(m):
 
 def resolve_media_model(path, requested, registry, running, cfg=None):
     """Which registry model serves an images/videos request. -> (model_key, None) or (None, error).
-    A known model of the right kind is used as asked. Anything else (missing, 'kllm', an OpenAI
+    A known model of the right kind is used as asked. Anything else (missing, 'cllm', an OpenAI
     alias like 'dall-e-3') means: config default_image_model / default_video_model, else a
     running model of that kind, else the only one of that kind in the registry."""
     want = MEDIA_PATHS[path]
@@ -91,5 +91,5 @@ def resolve_media_model(path, requested, registry, running, cfg=None):
     if len(of_kind) == 1:
         return of_kind[0], None
     if not of_kind:
-        return None, f"no {want} model in models.yaml; add one with `kllm add <huggingface repo>`"
+        return None, f"no {want} model in models.yaml; add one with `cllm add <huggingface repo>`"
     return None, (f"which {want} model? set \"model\" to one of: {', '.join(of_kind)}")

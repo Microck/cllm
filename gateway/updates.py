@@ -1,20 +1,20 @@
-"""Update checks: is a newer kllm on PyPI, and how does this install upgrade itself?
+"""Update checks: is a newer cllm on PyPI, and how does this install upgrade itself?
 
-- The source of truth is PyPI (https://pypi.org/pypi/kllm-gateway/json), the same channel releases are published to
+- The source of truth is PyPI (https://pypi.org/pypi/cllm-gateway/json), the same channel releases are published to
   through trusted publishing. Nothing else is downloaded: upgrades go through uv, pipx or pip, which verify the
   package hashes PyPI serves.
 - Checks are cached in <root>/state/update_check.json for a day and run in the background, so no command ever waits
-  on the network. Turn them off with `update_check: false` in config.yaml or KLLM_NO_UPDATE_CHECK=1.
-- `kllm update` upgrades with the tool that installed kllm. On Windows the running kllm.exe cannot be replaced, so
+  on the network. Turn them off with `update_check: false` in config.yaml or CLLM_NO_UPDATE_CHECK=1.
+- `cllm update` upgrades with the tool that installed cllm. On Windows the running cllm.exe cannot be replaced, so
   the upgrade runs in a separate console after this process exits.
 """
 import json, os, pathlib, re, shutil, subprocess, sys, threading, time, urllib.request
 
 from . import common
 
-PACKAGE = "kllm-gateway"
+PACKAGE = "cllm-gateway"
 PYPI_URL = f"https://pypi.org/pypi/{PACKAGE}/json"
-RELEASES_URL = "https://github.com/SANTHAN-KUMAR/kllm/releases"
+RELEASES_URL = "https://github.com/Microck/cllm/releases"
 TTL_S = 24 * 3600
 _lock = threading.Lock()
 
@@ -56,7 +56,7 @@ def _is_prerelease(v):
 
 
 def enabled(cfg=None):
-    if os.environ.get("KLLM_NO_UPDATE_CHECK") == "1":
+    if os.environ.get("CLLM_NO_UPDATE_CHECK") == "1":
         return False
     try:
         cfg = cfg if cfg is not None else common.load_config()
@@ -88,7 +88,7 @@ def _write_cache(d):
 def fetch_latest(timeout=6):
     """Latest stable version on PyPI, or None when offline."""
     try:
-        req = urllib.request.Request(PYPI_URL, headers={"User-Agent": f"kllm/{current_version()}", "Accept": "application/json"})
+        req = urllib.request.Request(PYPI_URL, headers={"User-Agent": f"cllm/{current_version()}", "Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             d = json.loads(r.read().decode("utf-8"))
     except Exception:
@@ -124,7 +124,7 @@ def refresh_in_background(cfg=None):
     c = _read_cache()
     if c.get("checked_at") and time.time() - c["checked_at"] < TTL_S and c.get("current") == current_version():
         return
-    threading.Thread(target=lambda: status(force=True), name="kllm-update-check", daemon=True).start()
+    threading.Thread(target=lambda: status(force=True), name="cllm-update-check", daemon=True).start()
 
 
 def notice(cfg=None):
@@ -134,7 +134,7 @@ def notice(cfg=None):
     s = status(network=False)
     if not s["update_available"]:
         return None
-    return f"kllm {s['latest']} is available (you have {s['current']}). Update: kllm update"
+    return f"cllm {s['latest']} is available (you have {s['current']}). Update: cllm update"
 
 
 # ---- how to upgrade this install ------------------------------------------------------------------------------------
@@ -208,9 +208,9 @@ def upgrade_command():
 
 
 def launchers():
-    """The `kllm` and `claude-kllm` launchers that belong to THIS environment (not another install's)."""
+    """The `cllm` and `claude-cllm` launchers that belong to THIS environment (not another install's)."""
     prefix = str(pathlib.Path(sys.prefix).resolve())
-    names = ["kllm", "claude-kllm"]
+    names = ["cllm", "claude-cllm"]
     exts = [".exe", ""] if os.name == "nt" else [""]
     dirs = {pathlib.Path(sys.executable).parent}
     for n in names:
@@ -257,41 +257,41 @@ def remove_command():
         # launchers that point into it
         return {"method": method + " (not found)", "steps": None,
                 "paths": [pathlib.Path(sys.prefix), *launchers()],
-                "display": f"delete {sys.prefix} and the kllm launchers"}
+                "display": f"delete {sys.prefix} and the cllm launchers"}
     return {"method": method, "steps": _env_pip_steps("uninstall", "-y", PACKAGE), "paths": [],
             "display": "python -m pip uninstall -y " + PACKAGE}
 
 
 def _batch(steps, paths, done, failed):
-    """A cmd.exe script for Windows: waits for kllm to exit, runs the steps, deletes the paths, reports."""
+    """A cmd.exe script for Windows: waits for cllm to exit, runs the steps, deletes the paths, reports."""
     lines = ["@echo off", "timeout /t 3 /nobreak >nul"]
     for argv in steps or []:
         lines.append(subprocess.list2cmdline([str(a) for a in argv]) + " || goto fail")
     for p in paths or []:
         q = '"' + str(p) + '"'
         lines.append(f"if exist {q}\\* (rmdir /s /q {q}) else (if exist {q} del /f /q {q})")
-    pause = [] if os.environ.get("KLLM_NO_PAUSE") == "1" else ["pause"]
+    pause = [] if os.environ.get("CLLM_NO_PAUSE") == "1" else ["pause"]
     lines += ["echo.", f"echo {done}", *pause, "exit /b 0", ":fail", "echo.", f"echo {failed}", *pause, "exit /b 1"]
     return "\r\n".join(lines) + "\r\n"
 
 
 def run_steps(steps, paths=(), what="update", log=print):
-    """Run argv steps then delete paths. On Windows this happens after kllm exits, from cmd.exe (which lives outside
+    """Run argv steps then delete paths. On Windows this happens after cllm exits, from cmd.exe (which lives outside
     the environment being changed), so nothing being replaced or deleted is still running."""
     import tempfile
     if os.name == "nt":
-        bat = os.path.join(tempfile.gettempdir(), f"kllm-{what}.cmd")
+        bat = os.path.join(tempfile.gettempdir(), f"cllm-{what}.cmd")
         with open(bat, "w", encoding="utf-8") as f:
-            f.write(_batch(steps, paths, f"kllm {what} finished.", f"kllm {what} failed: see the messages above."))
+            f.write(_batch(steps, paths, f"cllm {what} finished.", f"cllm {what} failed: see the messages above."))
         subprocess.Popen(["cmd.exe", "/c", bat], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10),
                          close_fds=True, cwd=os.path.expanduser("~"))
-        log(f"kllm: the {what} continues in a new window once this command exits")
+        log(f"cllm: the {what} continues in a new window once this command exits")
         return 0
     for argv in steps or []:
         try:
             r = subprocess.call(argv)
         except FileNotFoundError:
-            log(f"kllm: {argv[0]} was not found")
+            log(f"cllm: {argv[0]} was not found")
             return 1
         if r != 0:
             return r
@@ -307,5 +307,5 @@ def run_steps(steps, paths=(), what="update", log=print):
 def run_upgrade(log=print):
     """Upgrade this install with the tool that installed it (or this environment's pip when that tool is gone)."""
     u = upgrade_command()
-    log(f"kllm: {' '.join(u['display'])}" + (f"   [{u['method']}]" if "not found" in u["method"] else ""))
+    log(f"cllm: {' '.join(u['display'])}" + (f"   [{u['method']}]" if "not found" in u["method"] else ""))
     return run_steps(u["steps"], what="update", log=log)

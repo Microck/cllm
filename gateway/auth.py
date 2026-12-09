@@ -15,7 +15,7 @@ import hmac, json
 LOCAL = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
 PROXY_HEADERS = (b"x-forwarded-for", b"x-real-ip", b"forwarded", b"cf-connecting-ip", b"cf-ray",
                  b"x-forwarded-host", b"true-client-ip")
-PLACEHOLDER_KEYS = {"", "sk-change-me", "sk-kllm-local", "changeme"}
+PLACEHOLDER_KEYS = {"", "sk-change-me", "sk-cllm-local", "changeme"}
 PUBLIC_PREFIXES = ("/v1/", "/health")
 
 
@@ -46,12 +46,12 @@ def check(cfg, client_host, headers, path):
         return None
     key = real_key(cfg)
     if key is None:
-        return 403, "kllm: remote access is disabled until gateway_api_key is set in config.yaml"
+        return 403, "cllm: remote access is disabled until gateway_api_key is set in config.yaml"
     if not (path in ("/health", "/v1") or path.startswith(PUBLIC_PREFIXES)):
-        return 403, "kllm: this endpoint is only available from the local machine"
+        return 403, "cllm: this endpoint is only available from the local machine"
     got = presented_key(headers)
     if not hmac.compare_digest(got.encode(), key.encode()):
-        return 401, "kllm: missing or invalid API key (send Authorization: Bearer <gateway_api_key>)"
+        return 401, "cllm: missing or invalid API key (send Authorization: Bearer <gateway_api_key>)"
     return None
 
 
@@ -81,7 +81,7 @@ class GatewayKeyMiddleware:
 # /admin, /mcp and /__bridge can start processes (the shell harness runs arbitrary commands), so a web page
 # open in the user's browser must never reach them. A browser always sends Origin on a cross-site POST, and
 # cannot send Content-Type: application/json (or a custom header) cross-site without a CORS preflight that
-# kllm never grants. CLI and MCP clients send JSON and no Origin, so they keep working.
+# cllm never grants. CLI and MCP clients send JSON and no Origin, so they keep working.
 GUARDED_PREFIXES = ("/admin", "/mcp", "/__bridge", "/chat-ui")
 LOCAL_NAMES = {"localhost", "127.0.0.1", "::1", "testserver"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -104,15 +104,15 @@ def guard_local(method, path, headers, allowed_hosts=()):
     h = {n: v.decode("latin-1") for n, v in headers}
     allowed = LOCAL_NAMES | {str(x).lower() for x in allowed_hosts or ()}
     if _hostname(h.get(b"host", "")) not in allowed:
-        return 403, "kllm: unexpected Host header for a local-only endpoint"
+        return 403, "cllm: unexpected Host header for a local-only endpoint"
     origin = h.get(b"origin")
     if origin and (origin == "null" or _hostname(origin) not in allowed):
-        return 403, "kllm: cross-site requests to the control API are refused"
+        return 403, "cllm: cross-site requests to the control API are refused"
     if method not in SAFE_METHODS:
         ctype = h.get(b"content-type", "").split(";", 1)[0].strip().lower()
         has_body = h.get(b"content-length", "0").strip() not in ("", "0") or b"transfer-encoding" in h
-        if has_body and not h.get(b"x-kllm-panel") and ctype != "application/json":
-            return 403, "kllm: control requests need Content-Type: application/json or the X-Kllm-Panel header"
+        if has_body and not h.get(b"x-cllm-panel") and ctype != "application/json":
+            return 403, "cllm: control requests need Content-Type: application/json or the X-Cllm-Panel header"
     return None
 
 

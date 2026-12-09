@@ -2,7 +2,7 @@
 
 Two backends (config `rendezvous`):
   ntfy (default, zero setup)  sealed messages on unguessable ntfy topics. Needs only `rendezvous_secret`, which
-                              `kllm init` (or the first `kllm serve`) generates. See gateway/sealbox.py.
+                              `cllm init` (or the first `cllm serve`) generates. See gateway/sealbox.py.
   gist                        a private GitHub Gist you own (needs a gist-scoped token). Details below.
 Only kernel status and the tunnel URL travel here; prompts and replies never do (they go through the tunnel,
 guarded by the per-kernel API key).
@@ -15,7 +15,7 @@ dependencies) with a token from config; the `gh` CLI is only a fallback when no 
 The kernel writes with a gist-scoped token (see config: gist_token).
 
 PC-side token, first one found:  github_token, gist_token (config), $GH_TOKEN, $GITHUB_TOKEN.
-(Placeholder values like ghp_YOUR_... count as unset.)  API base: $KLLM_GITHUB_API or
+(Placeholder values like ghp_YOUR_... count as unset.)  API base: $CLLM_GITHUB_API or
 config `github_api` (default https://api.github.com) — mainly for tests/GitHub Enterprise.
 
 Files in the gist:
@@ -44,13 +44,13 @@ def token(cfg):
 
 
 def _base(cfg):
-    return (os.environ.get("KLLM_GITHUB_API") or cfg.get("github_api") or API).rstrip("/")
+    return (os.environ.get("CLLM_GITHUB_API") or cfg.get("github_api") or API).rstrip("/")
 
 
 def _http(cfg, method, path, body=None, tok=None, timeout=25, etag=None):
     """-> (status, parsed-json | None, response headers). Never raises on HTTP errors."""
     h = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json",
-         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "kllm"}
+         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "cllm"}
     data = None
     if body is not None:
         data = json.dumps(body).encode(); h["Content-Type"] = "application/json"
@@ -107,7 +107,7 @@ def mode(cfg):
 
 
 def ntfy_server(cfg):
-    return (os.environ.get("KLLM_NTFY_SERVER") or cfg.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+    return (os.environ.get("CLLM_NTFY_SERVER") or cfg.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
 
 
 # ---- ntfy backend --------------------------------------------------------------------------------------------------
@@ -120,14 +120,14 @@ STATUS_MAX_AGE_S = 13 * 3600
 
 
 def _ntfy_get(url, timeout=20):
-    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson", "User-Agent": "kllm"})
+    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson", "User-Agent": "cllm"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 
 
 def _ntfy_post(cfg, topic, body, timeout=20):
     req = urllib.request.Request(f"{ntfy_server(cfg)}/{topic}", data=body.encode("utf-8"), method="POST",
-                                 headers={"User-Agent": "kllm", "Cache": "yes", "Firebase": "no"})
+                                 headers={"User-Agent": "cllm", "Cache": "yes", "Firebase": "no"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         r.read()
     return True
@@ -252,11 +252,11 @@ def publish_control(cfg, account, cmd="stop"):
     except Exception:
         return False
 
-def create_gist(cfg, tok, description="kllm rendezvous (private)"):
+def create_gist(cfg, tok, description="cllm rendezvous (private)"):
     """Create the private (secret) rendezvous gist. Returns (gist_id, github_login) or raises."""
     st, d, _ = _http(cfg, "POST", "/gists", tok=tok, body={
         "description": description, "public": False,
-        "files": {"README.txt": {"content": "kllm rendezvous. Kernels write s-<account>.json here; "
+        "files": {"README.txt": {"content": "cllm rendezvous. Kernels write s-<account>.json here; "
                                             "the PC writes c-<account>.json. Do not share this gist."}}})
     if st != 201 or not d:
         raise RuntimeError(f"GitHub refused to create the gist (HTTP {st or 'no connection'}). "

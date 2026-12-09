@@ -10,7 +10,7 @@
 
 ---
 
-`kllm` runs open-weight models on a free or low-cost cloud GPU and gives you a local OpenAI-compatible endpoint for opencode, Claude Code or your own code. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works. this is a fork of [SANTHAN-KUMAR/kllm](https://github.com/SANTHAN-KUMAR/kllm) that adds Google Colab as a runtime next to Kaggle.
+`cllm` runs open-weight models on a free or low-cost cloud GPU and gives you a local OpenAI-compatible endpoint for opencode, Claude Code or your own code. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works. this is a fork of [SANTHAN-KUMAR/kllm](https://github.com/SANTHAN-KUMAR/kllm) that adds Google Colab as a runtime next to Kaggle.
 
 [how it works](docs/how-it-works.md) | [models](docs/models.md) | [configuration](docs/configuration.md) | [troubleshooting](docs/troubleshooting.md)
 
@@ -29,7 +29,7 @@ uses one Colab GPU (an L4 unless you pick another) and spends your Colab compute
 ```bash
 uv tool install google-colab-cli
 colab usage                        # signs you in and shows your compute units
-kllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-auth adc for gcloud credentials
+cllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-auth adc for gcloud credentials
 ```
 
 ### kaggle
@@ -37,7 +37,7 @@ kllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-aut
 uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. you need a phone-verified Kaggle account. create a token at kaggle.com → settings → api → create new token, then either paste it into the panel on first run or:
 
 ```bash
-kllm init --provider kaggle --account ~/.kaggle/kaggle.json
+cllm init --provider kaggle --account ~/.kaggle/kaggle.json
 ```
 
 read Kaggle's [acceptable use policy](https://www.kaggle.com/aup) first: it forbids server farming, and a persistent inference endpoint comes close.
@@ -45,19 +45,19 @@ read Kaggle's [acceptable use policy](https://www.kaggle.com/aup) first: it forb
 ## run
 
 ```bash
-kllm install-service               # or: kllm serve
+cllm install-service               # or: cllm serve
 ```
 
-the relay and panel live at `http://127.0.0.1:8080`. point any client at `http://127.0.0.1:8080/v1` with model `kllm`, or run `opencode -m kllm/kllm`. `claude-kllm` starts Claude Code on the same endpoint.
+the relay and panel live at `http://127.0.0.1:8080`. point any client at `http://127.0.0.1:8080/v1` with model `cllm`, or run `opencode -m cllm/cllm`. `claude-cllm` starts Claude Code on the same endpoint.
 
 ## models
 
 ```bash
-kllm models                                  # what's installed
-kllm add org/Some-Model-GGUF:Q4_K_M --default
+cllm models                                  # what's installed
+cllm add org/Some-Model-GGUF:Q4_K_M --default
 ```
 
-`kllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`.
+`cllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`.
 
 ## runtimes
 

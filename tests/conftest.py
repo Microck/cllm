@@ -1,11 +1,11 @@
-"""Test isolation: kllm state/logs/config go to a throwaway KLLM_ROOT, never the checkout."""
+"""Test isolation: cllm state/logs/config go to a throwaway CLLM_ROOT, never the checkout."""
 import json, os, pathlib, shutil, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-_ROOT = pathlib.Path(tempfile.mkdtemp(prefix="kllm-test-root-"))
-os.environ["KLLM_ROOT"] = str(_ROOT)
+_ROOT = pathlib.Path(tempfile.mkdtemp(prefix="cllm-test-root-"))
+os.environ["CLLM_ROOT"] = str(_ROOT)
 shutil.copy(HERE / "models.yaml", _ROOT / "models.yaml")
 
 import pytest
@@ -25,11 +25,11 @@ def _isolated_home(tmp_path_factory, monkeypatch):
         if name == "HOME":
             real_setenv("USERPROFILE", value, prepend)
     monkeypatch.setenv = setenv
-    # a real `kllm serve` on this machine (port 8080) must not change what the CLI does inside a test
+    # a real `cllm serve` on this machine (port 8080) must not change what the CLI does inside a test
     from gateway import common
     monkeypatch.setattr(common, "relay_up", lambda *a, **k: False)
     # no test may reach PyPI for update checks
-    monkeypatch.setenv("KLLM_NO_UPDATE_CHECK", "1")
+    monkeypatch.setenv("CLLM_NO_UPDATE_CHECK", "1")
     yield
 
 
@@ -96,7 +96,7 @@ class FakeGitHub:
 def fake_github(monkeypatch):
     from gateway import rendezvous
     gh = FakeGitHub()
-    monkeypatch.setenv("KLLM_GITHUB_API", gh.url)
+    monkeypatch.setenv("CLLM_GITHUB_API", gh.url)
     rendezvous._etag.clear()
     yield gh
     gh.server.shutdown()

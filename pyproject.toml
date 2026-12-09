@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "kllm-gateway"          # PyPI name ("kllm" is taken by a look-alike); the commands are kllm and claude-kllm
+name = "cllm-gateway"          # Python package name; the commands are cllm and claude-cllm
 version = "0.3.6"
 description = "Free GPU LLMs for Claude Code, opencode and any OpenAI client: Qwen on Kaggle's free T4s as a local OpenAI/Anthropic API"
 readme = "docs/PYPI.md"          # PyPI page: absolute image URLs, no Mermaid (README.md is the GitHub page)
@@ -47,16 +47,16 @@ litellm = ["litellm[proxy]"]     # optional extra: LiteLLM proxy in front of the
 dev = ["pytest>=8", "pytest-timeout", "anyio", "jsonschema", "jinja2", "numpy", "websockets", "pillow"]
 
 [project.urls]
-Homepage = "https://santhan-kumar.github.io/kllm/"
-Source = "https://github.com/SANTHAN-KUMAR/kllm"
-Documentation = "https://github.com/SANTHAN-KUMAR/kllm#readme"
-Changelog = "https://github.com/SANTHAN-KUMAR/kllm/blob/main/CHANGELOG.md"
-Issues = "https://github.com/SANTHAN-KUMAR/kllm/issues"
-Discussions = "https://github.com/SANTHAN-KUMAR/kllm/discussions"
+Homepage = "https://github.com/Microck/cllm"
+Source = "https://github.com/Microck/cllm"
+Documentation = "https://github.com/Microck/cllm#readme"
+Changelog = "https://github.com/Microck/cllm/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Microck/cllm/issues"
+Discussions = "https://github.com/Microck/cllm/discussions"
 
 [project.scripts]
-kllm = "gateway.cli:main"
-claude-kllm = "gateway.claude_launcher:main"
+cllm = "gateway.cli:main"
+claude-cllm = "gateway.claude_launcher:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["gateway", "swarm"]

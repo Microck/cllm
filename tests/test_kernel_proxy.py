@@ -112,7 +112,7 @@ def test_sse_behaviour_unchanged(proxy):
     up = Upstream(delay=0.8, ctype="text/event-stream", body=b'data: {"x": 1}\n\ndata: [DONE]\n\n')
     st, ctype, raw = post(proxy(up), "/v1/chat/completions")
     assert st == 200 and ctype == "text/event-stream"
-    assert raw.startswith(b": kllm-kernel: working") and raw.endswith(b'data: [DONE]\n\n')
+    assert raw.startswith(b": cllm-kernel: working") and raw.endswith(b'data: [DONE]\n\n')
 
 
 def test_sse_late_error_still_an_sse_event(proxy):

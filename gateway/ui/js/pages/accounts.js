@@ -4,7 +4,7 @@ import { get, post, poll } from "../api.js";
 import { html, render, $, $$, icon, num, dur, bar, sheet, act, empty, errorBox, loading, debounce, Fresh } from "../ui.js";
 import { quotaStrip } from "./home.js";
 
-// "In use" are the accounts kllm may launch on (account_allow_prefixes); the rest stay listed under "Not used".
+// "In use" are the accounts cllm may launch on (account_allow_prefixes); the rest stay listed under "Not used".
 const FILTERS = [["inuse", "In use"], ["ready", "Ready"], ["busy", "Busy"], ["attention", "Needs attention"], ["unused", "Not used"]];
 const used = a => a.allowed !== false;
 const busy = a => used(a) && (a.running || a.launching);
@@ -42,7 +42,7 @@ export async function mount(el, ctx) {
     const rows = accts.filter(match[filter]).filter(a => !q || (a.name + " " + (a.user || "")).toLowerCase().includes(q.toLowerCase()));
     render($("#a-list", el), !accts.length ? empty("No runtimes yet.", "Add Colab, or a phone-verified Kaggle account.", html`<button class="k-btn k-primary" data-add>${icon("plus")}Add runtime</button>`)
       : rows.length ? rows.map(a => html`<div class="k-row k-hov"><span class="k-glyph">${a.name}</span>
-        <span class="k-t"><b>${a.user ? "@" + a.user : a.name}${a.allowed === false ? html` <span class="k-badge">not used by kllm</span>` : ""}</b><small class="${attention(a) ? "k-wait-t" : ""}">${status(a)}</small></span>
+        <span class="k-t"><b>${a.user ? "@" + a.user : a.name}${a.allowed === false ? html` <span class="k-badge">not used by cllm</span>` : ""}</b><small class="${attention(a) ? "k-wait-t" : ""}">${status(a)}</small></span>
         <span class="k-row-acts"><button class="k-btn k-xs" data-manage="${a.name}">Manage</button></span>
         <span class="k-v">${metered(a) ? html`<span>${num(Math.max(0, a.left_h), 1)} h left</span>${bar(Math.max(0, a.left_h) / a.limit_h, busy(a) ? "k-live" : a.left_h <= 0 ? "k-wait" : "")}` : html`<span>Colab · L4</span>`}</span></div>`)
       : empty("No account matches.", "Clear the search or pick another filter.", ""));
@@ -80,7 +80,7 @@ export async function mount(el, ctx) {
     const sync = $("[data-sync]", s.el); if (sync) sync.onclick = async e => done(await act(e.currentTarget, () => post("/admin/api/accounts/sync-quota", { account: a.name })));
     $("[data-rm]", s.el).onclick = () => {
       render($("#mg-confirm", s.el), html`<div class="k-confirm k-raised"><p><b>Remove ${a.name} from config.yaml?</b></p>
-        <p class="k-sec">kllm stops using it. Its credential files stay unless you also delete them below.</p>
+        <p class="k-sec">cllm stops using it. Its credential files stay unless you also delete them below.</p>
         ${(a.removable_credentials || []).length ? html`<label class="k-check"><input type="checkbox" id="rm-creds"> Also delete ${a.removable_credentials.join(", ")}</label>
           <input class="k-field" id="rm-type" placeholder="Type ${a.name} to delete the files" hidden>` : ""}
         <div class="k-acts" style="margin-top:12px"><button class="k-btn k-sm k-risk" data-yes>Remove ${a.name}</button><button class="k-btn k-sm" data-no>Keep it</button></div></div>`);
@@ -97,7 +97,7 @@ export async function mount(el, ctx) {
     const s = sheet({ title: "Add runtime", sub: "Colab is recommended. Kaggle accounts only launch while Settings has the runtime on Kaggle.", body: html`<div class="k-form">
       <button class="k-btn k-primary" data-colab>Add Colab</button>
       <label><span>Kaggle API token</span><input class="k-field" id="ad-token" type="password" autocomplete="off" placeholder="from kaggle.com/settings, Create New Token"></label>
-      <label><span>Name in kllm</span><input class="k-field" id="ad-name" placeholder="${data ? data.next_name : "kgN"}"></label>
+      <label><span>Name in cllm</span><input class="k-field" id="ad-name" placeholder="${data ? data.next_name : "kgN"}"></label>
       <p class="k-note">Kaggle gives GPUs only to phone-verified accounts. Names must match account_allow_prefixes in config.yaml.</p><div id="ad-err"></div></div>`,
       foot: html`<button class="k-btn" data-go>Add Kaggle</button>` });
     $("[data-colab]", s.el).onclick = async e => {

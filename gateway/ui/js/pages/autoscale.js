@@ -41,7 +41,7 @@ export async function mount(el) {
     $("#as-kick", el).textContent = `Autoscale · supervisor ${cfg.supervisor ? "running" : "stopped"}`;
     render($("#as-head", el), on ? html`Autoscale is on.<br><span>Models start when used.</span>` : html`Autoscale is off.<br><span>You start models yourself.</span>`);
     render($("#as-acts", el), html`<button class="k-btn ${on ? "" : "k-primary"}" id="as-toggle">${on ? "Turn autoscale off" : "Turn autoscale on"}</button>
-      ${!cfg.supervisor ? html`<span class="k-note k-risk-t">The supervisor is not running, so nothing starts or stops. Run <code>kllm serve</code>.</span>` : ""}`);
+      ${!cfg.supervisor ? html`<span class="k-note k-risk-t">The supervisor is not running, so nothing starts or stops. Run <code>cllm serve</code>.</span>` : ""}`);
     render($("#as-rules", el), RULES.map(sentence));
     render($("#as-adv", el), ADVANCED.map(sentence));
     const dec = cfg.decisions || [];

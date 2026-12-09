@@ -20,7 +20,7 @@ def test_other_errors_untouched():
 def test_sse_error_type_is_invalid_request_for_overflow():
     ev = relay._sse_error("v1/messages", "prompt is too long: 1 tokens > 2 maximum").decode()
     assert '"invalid_request_error"' in ev and "overloaded_error" not in ev
-    ev2 = relay._sse_error("v1/messages", "kllm: backend stalled").decode()
+    ev2 = relay._sse_error("v1/messages", "cllm: backend stalled").decode()
     assert "overloaded_error" in ev2          # transient errors keep the retryable type
 
 

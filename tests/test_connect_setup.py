@@ -10,7 +10,7 @@ from gateway import connect
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(connect.common, "which", lambda name: f"/usr/bin/{name}" if name in ("opencode", "agy", "gemini", "codex") else None)
-    monkeypatch.setattr(connect, "_mcp_stdio", lambda: {"command": "/py", "args": ["-m", "gateway.mcp_server"], "cwd": "/kllm", "env": {}})
+    monkeypatch.setattr(connect, "_mcp_stdio", lambda: {"command": "/py", "args": ["-m", "gateway.mcp_server"], "cwd": "/cllm", "env": {}})
     connect._CACHE["rows"] = None
     return tmp_path
 
@@ -25,8 +25,8 @@ def test_opencode_provider_and_mcp_keep_comments_and_undo(home):
     text = cfg.read_text(encoding="utf-8")
     data = json.loads(connect._strip_jsonc(text))
     assert "// my theme" in text and data["theme"] == "dark"
-    assert set(data["provider"]) == {"other", "kllm"} and data["provider"]["kllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
-    assert data["mcp"]["kllm"]["url"] == "http://127.0.0.1:8080/mcp"
+    assert set(data["provider"]) == {"other", "cllm"} and data["provider"]["cllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
+    assert data["mcp"]["cllm"]["url"] == "http://127.0.0.1:8080/mcp"
     rows = {r["id"]: r for r in connect.detect(force=True)}
     assert [o["state"] for o in rows["opencode"]["options"]] == ["on", "on"]
     connect.undo("opencode", "mcp")
@@ -41,7 +41,7 @@ def test_opencode_limit_follows_the_default_models_context(home, monkeypatch):
     connect.setup("opencode", "models", "http://127.0.0.1:8080")
     cfg = home / ".config" / "opencode" / "opencode.jsonc"
     data = json.loads(connect._strip_jsonc(cfg.read_text(encoding="utf-8")))
-    assert data["provider"]["kllm"]["models"]["kllm"]["limit"]["context"] == 98304
+    assert data["provider"]["cllm"]["models"]["cllm"]["limit"]["context"] == 98304
 
 
 def test_antigravity_mcp_merges_and_undo_restores(home):
@@ -51,7 +51,7 @@ def test_antigravity_mcp_merges_and_undo_restores(home):
     before = p.read_text(encoding="utf-8")
     connect.setup("agy", "mcp")
     servers = json.loads(p.read_text(encoding="utf-8"))["mcpServers"]
-    assert set(servers) == {"other", "kllm"} and servers["kllm"]["command"] == "/py"
+    assert set(servers) == {"other", "cllm"} and servers["cllm"]["command"] == "/py"
     with pytest.raises(connect.SetupError):
         connect.setup("agy", "models")
     connect.undo("agy", "mcp")
@@ -61,7 +61,7 @@ def test_antigravity_mcp_merges_and_undo_restores(home):
 def test_gemini_settings_created_then_removed_on_undo(home):
     p = home / ".gemini" / "settings.json"
     connect.setup("gemini", "mcp", "http://127.0.0.1:9090")
-    assert json.loads(p.read_text(encoding="utf-8"))["mcpServers"]["kllm"] == {"httpUrl": "http://127.0.0.1:9090/mcp"}
+    assert json.loads(p.read_text(encoding="utf-8"))["mcpServers"]["cllm"] == {"httpUrl": "http://127.0.0.1:9090/mcp"}
     connect.undo("gemini", "mcp")
     assert not p.exists()
 
@@ -73,7 +73,7 @@ def test_codex_appends_provider_profile_and_mcp(home):
     connect.setup("codex", "models", "http://127.0.0.1:8080")
     connect.setup("codex", "mcp")
     t = p.read_text(encoding="utf-8")
-    assert t.startswith('model = "o4-mini"') and "[model_providers.kllm]" in t and "[profiles.kllm]" in t and "[mcp_servers.kllm]" in t
+    assert t.startswith('model = "o4-mini"') and "[model_providers.cllm]" in t and "[profiles.cllm]" in t and "[mcp_servers.cllm]" in t
     assert 'base_url = "http://127.0.0.1:8080/v1"' in t
     connect.undo("codex", "mcp"); connect.undo("codex", "models")
     assert p.read_text(encoding="utf-8") == 'model = "o4-mini"\n'
@@ -147,12 +147,12 @@ def test_qwen_code_provider_selected_and_undo_restores_both_files(home, monkeypa
     assert "selected" in msg
     data = json.loads(s.read_text(encoding="utf-8"))
     ids = [e["id"] for e in data["modelProviders"]["openai"]]
-    assert ids == ["mine", "kllm"] and data["theme"] == "dark"
-    kllm = data["modelProviders"]["openai"][1]
-    assert kllm["baseUrl"] == "http://127.0.0.1:8080/v1" and kllm["envKey"] == "KLLM_API_KEY"
-    assert kllm["generationConfig"]["contextWindowSize"] == 262144
-    assert data["security"]["auth"]["selectedType"] == "openai" and data["model"]["name"] == "kllm"
-    assert "KLLM_API_KEY=" in env.read_text(encoding="utf-8") and "OTHER=1" in env.read_text(encoding="utf-8")
+    assert ids == ["mine", "cllm"] and data["theme"] == "dark"
+    cllm = data["modelProviders"]["openai"][1]
+    assert cllm["baseUrl"] == "http://127.0.0.1:8080/v1" and cllm["envKey"] == "CLLM_API_KEY"
+    assert cllm["generationConfig"]["contextWindowSize"] == 262144
+    assert data["security"]["auth"]["selectedType"] == "openai" and data["model"]["name"] == "cllm"
+    assert "CLLM_API_KEY=" in env.read_text(encoding="utf-8") and "OTHER=1" in env.read_text(encoding="utf-8")
     rows = {r["id"]: r for r in connect.detect(force=True)}
     assert rows["qwen-code"]["options"][0]["state"] == "on"
     assert "already" in connect.setup("qwen-code", "models")
@@ -176,8 +176,8 @@ def test_aider_config_written_and_undo_restores_original(home, monkeypatch):
     text = cfg.read_text(encoding="utf-8")
     assert "# keep my comment" in text and "dark-mode: true" in text
     assert 'openai-api-base: "http://127.0.0.1:8080/v1"' in text
-    assert 'openai-api-key: "sk-kllm-local"' in text
-    assert 'model: "openai/kllm"' in text
+    assert 'openai-api-key: "sk-cllm-local"' in text
+    assert 'model: "openai/cllm"' in text
     rows = {r["id"]: r for r in connect.detect(force=True)}
     assert rows["aider"]["options"][0]["state"] == "on"
     assert "already" in connect.setup("aider", "models")

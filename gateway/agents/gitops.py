@@ -2,13 +2,13 @@
 
 A snapshot is the full worktree state (tracked and untracked, minus ignored files) written as a tree through a
 temporary index, so it never touches the worktree's own index or HEAD. A checkpoint is a commit of a snapshot on
-refs/kllm/checkpoints/<session>/<n>; its parent is the previous checkpoint, so `git log` on the ref shows the
+refs/cllm/checkpoints/<session>/<n>; its parent is the previous checkpoint, so `git log` on the ref shows the
 session's history.
 """
 import os, pathlib, re, shutil, subprocess, tempfile
 
-GIT_ENV = {"GIT_AUTHOR_NAME": "kllm agents", "GIT_AUTHOR_EMAIL": "agents@kllm.local",
-           "GIT_COMMITTER_NAME": "kllm agents", "GIT_COMMITTER_EMAIL": "agents@kllm.local",
+GIT_ENV = {"GIT_AUTHOR_NAME": "cllm agents", "GIT_AUTHOR_EMAIL": "agents@cllm.local",
+           "GIT_COMMITTER_NAME": "cllm agents", "GIT_COMMITTER_EMAIL": "agents@cllm.local",
            "GIT_TERMINAL_PROMPT": "0"}
 
 
@@ -80,7 +80,7 @@ def slug(text, n=32):
 def exec_bit_reliable(directory):
     """False on filesystems that report every file as executable (NTFS or exFAT through FUSE)."""
     try:
-        fd, p = tempfile.mkstemp(prefix=".kllm-mode-", dir=str(directory))
+        fd, p = tempfile.mkstemp(prefix=".cllm-mode-", dir=str(directory))
         os.close(fd)
         try:
             os.chmod(p, 0o644)
@@ -115,7 +115,7 @@ def remove_worktree(repo, path):
 
 def snapshot(cwd):
     """-> tree sha of the current worktree contents (tracked + untracked, excluding ignored)."""
-    with tempfile.TemporaryDirectory(prefix="kllm-idx-") as d:
+    with tempfile.TemporaryDirectory(prefix="cllm-idx-") as d:
         env = {"GIT_INDEX_FILE": os.path.join(d, "index")}
         git(cwd, "read-tree", "HEAD", env=env)
         git(cwd, "add", "-A", ".", env=env)
@@ -157,7 +157,7 @@ def checkpoint(cwd, session_id, n, parent, label):
     if tree == tree_of(cwd, parent):
         return None, tree, []
     sha = commit_tree(cwd, tree, parent, label)
-    git(cwd, "update-ref", f"refs/kllm/checkpoints/{session_id}/{n}", sha)
+    git(cwd, "update-ref", f"refs/cllm/checkpoints/{session_id}/{n}", sha)
     return sha, tree, changed_files(cwd, parent, sha)
 
 
@@ -168,7 +168,7 @@ def restore(cwd, commit):
 
 
 def drop_refs(repo, session_id):
-    out = git(repo, "for-each-ref", "--format=%(refname)", f"refs/kllm/checkpoints/{session_id}/", check=False)
+    out = git(repo, "for-each-ref", "--format=%(refname)", f"refs/cllm/checkpoints/{session_id}/", check=False)
     for ref in out.split():
         git(repo, "update-ref", "-d", ref, check=False)
 

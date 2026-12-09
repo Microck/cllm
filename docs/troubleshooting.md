@@ -1,13 +1,13 @@
 # Troubleshooting
 
-Common errors you may see while setting up or using `kllm`, why they happen, and how to fix them. Run `kllm doctor` first when something is unclear — every failing check prints the exact command to fix it.
+Common errors you may see while setting up or using `cllm`, why they happen, and how to fix them. Run `cllm doctor` first when something is unclear — every failing check prints the exact command to fix it.
 
-## `kllm: remote access is disabled until gateway_api_key is set in config.yaml`
+## `cllm: remote access is disabled until gateway_api_key is set in config.yaml`
 
 - **Why:** Requests from another machine or a Docker container are treated as non-local, and `gateway/auth.py` returns HTTP 403 unless a real `gateway_api_key` is configured.
-- **Fix:** Run `kllm init --force` to generate a key, or set `gateway_api_key` in `config.yaml`, then restart the relay.
+- **Fix:** Run `cllm init --force` to generate a key, or set `gateway_api_key` in `config.yaml`, then restart the relay.
 
-## `kllm: missing or invalid API key`
+## `cllm: missing or invalid API key`
 
 - **Why:** `gateway/auth.py` returns HTTP 401 when a non-local caller omits the bearer token or sends a key that does not match `gateway_api_key`.
 - **Fix:** Send `Authorization: Bearer <gateway_api_key>` with the exact value from `config.yaml`.
@@ -17,14 +17,14 @@ Common errors you may see while setting up or using `kllm`, why they happen, and
 - **Why:** On a cold start, Kaggle boots the notebook and downloads roughly 20 GB of model weights before the server can answer.
 - **Fix:** Wait for the first request to finish; it stays open and resumes once the GPU is ready. Subsequent requests and warmer launches are much faster.
 
-## `relay` or `pool` failures in `kllm doctor`
+## `relay` or `pool` failures in `cllm doctor`
 
-- **Why:** `kllm doctor` checks the local relay (`/__relay/health`) and active GPU backends before sending probe requests.
-- **Fix:** Copy the `->` fix line `kllm doctor` prints:
-  - `relay` failed: run `kllm serve` (or `kllm install-service`).
-  - `pool` failed (`no backend`): run `kllm up` (or enable always-on in the panel).
-  - `backend <account>` unhealthy: run `kllm rotate`.
-  - `rendezvous ntfy` / `rendezvous gist` failed: run `kllm init --force` (for `rendezvous_secret`) or `kllm init --github-token <token>` (for `gist_id`), or check `ntfy_server` / `gist_token`.
+- **Why:** `cllm doctor` checks the local relay (`/__relay/health`) and active GPU backends before sending probe requests.
+- **Fix:** Copy the `->` fix line `cllm doctor` prints:
+  - `relay` failed: run `cllm serve` (or `cllm install-service`).
+  - `pool` failed (`no backend`): run `cllm up` (or enable always-on in the panel).
+  - `backend <account>` unhealthy: run `cllm rotate`.
+  - `rendezvous ntfy` / `rendezvous gist` failed: run `cllm init --force` (for `rendezvous_secret`) or `cllm init --github-token <token>` (for `gist_id`), or check `ntfy_server` / `gist_token`.
 
 ## Kaggle token rejected
 

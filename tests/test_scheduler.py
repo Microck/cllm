@@ -172,8 +172,8 @@ def test_resolve_model():
     reg = {"big": {}, "fast": {}, "alias-to-fast": {"alias_of": "fast"}}
     assert resolve_model("fast", reg, "big", []) == "fast"
     assert resolve_model("alias-to-fast", reg, "big", []) == "fast"
-    assert resolve_model("kllm", reg, "big", ["fast"]) == "fast"          # whatever runs
-    assert resolve_model("kllm", reg, "big", ["fast", "big"]) == "big"    # default preferred
+    assert resolve_model("cllm", reg, "big", ["fast"]) == "fast"          # whatever runs
+    assert resolve_model("cllm", reg, "big", ["fast", "big"]) == "big"    # default preferred
     assert resolve_model("claude-haiku", reg, "big", []) == "big"         # nothing runs -> default
 
 def test_manual_prewarm_is_not_cancelled_without_demand():
@@ -199,7 +199,7 @@ def test_claude_launcher_sizes_for_model_that_autoscale_will_start():
     assert pick_model(st) == ("big", 262144)
     assert pick_model(st, "fast") == ("fast", 98304)
     st["pool"] = [{"model_key": "fast", "ctx": 98304}]
-    assert pick_model(st) == ("kllm", 98304)
+    assert pick_model(st) == ("cllm", 98304)
 
 def test_idle_sessions_keep_but_do_not_grow_the_pool():
     d = demand({"big": {"sessions": 5, "busy": 1}}, {"kaggle:kg1": {"idle_s": 5}})
@@ -361,8 +361,8 @@ def test_manual_launch_queued_in_kaggle_keeps_its_place():
 
 
 def test_manual_launch_never_picks_a_busy_account(monkeypatch, tmp_path):
-    """`kllm up` without --account must skip accounts that run a backend or have a launch pending (pushing to them
-    replaces that kernel), and reserve its pick so a concurrent `kllm up` cannot take the same account."""
+    """`cllm up` without --account must skip accounts that run a backend or have a launch pending (pushing to them
+    replaces that kernel), and reserve its pick so a concurrent `cllm up` cannot take the same account."""
     from gateway import orchestrator as orch, common
     cfg = {"accounts": [{"name": f"kg{i}", "user": f"u{i}"} for i in range(1, 5)], "default_model": "m",
            "session_seconds": 3600}

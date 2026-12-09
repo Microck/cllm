@@ -1,9 +1,9 @@
-"""Clean-room smoke test of a built kllm package, the way a user gets it.
+"""Clean-room smoke test of a built cllm package, the way a user gets it.
 
-    python scripts/smoke_install.py dist/kllm_gateway-X.Y.Z-py3-none-any.whl
+    python scripts/smoke_install.py dist/cllm_gateway-X.Y.Z-py3-none-any.whl
 
 Creates a fresh virtual environment with no access to globally installed packages, installs the wheel into it, and
-then runs what a user runs: imports every module (catches undeclared dependencies), starts `kllm serve`, checks the
+then runs what a user runs: imports every module (catches undeclared dependencies), starts `cllm serve`, checks the
 panel and the first-request behaviour, and exercises update, stop and uninstall --dry-run. Exits non-zero on the
 first failure. Used by CI on Linux, macOS and Windows before every release.
 """
@@ -20,17 +20,17 @@ def check(name, ok, detail=""):
 
 
 def main(wheel):
-    real_token = os.environ.get("KLLM_SMOKE_KAGGLE_TOKEN", "").strip()
-    base = pathlib.Path(tempfile.mkdtemp(prefix="kllm-smoke-"))
-    venv, home, root = base / "venv", base / "home", base / "kllm"
+    real_token = os.environ.get("CLLM_SMOKE_KAGGLE_TOKEN", "").strip()
+    base = pathlib.Path(tempfile.mkdtemp(prefix="cllm-smoke-"))
+    venv, home, root = base / "venv", base / "home", base / "cllm"
     home.mkdir()
     subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
     bindir = venv / ("Scripts" if os.name == "nt" else "bin")
     py = bindir / ("python.exe" if os.name == "nt" else "python")
-    kllm = bindir / ("kllm.exe" if os.name == "nt" else "kllm")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("KAGGLE_", "KLLM_", "PYTHON"))}
-    env.update(HOME=str(home), USERPROFILE=str(home), KLLM_ROOT=str(root), KLLM_NO_UPDATE_CHECK="1",
-               KLLM_NO_BROWSER="1", PYTHONIOENCODING="utf-8", PATH=str(bindir) + os.pathsep + env.get("PATH", ""))
+    cllm = bindir / ("cllm.exe" if os.name == "nt" else "cllm")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("KAGGLE_", "CLLM_", "PYTHON"))}
+    env.update(HOME=str(home), USERPROFILE=str(home), CLLM_ROOT=str(root), CLLM_NO_UPDATE_CHECK="1",
+               CLLM_NO_BROWSER="1", PYTHONIOENCODING="utf-8", PATH=str(bindir) + os.pathsep + env.get("PATH", ""))
 
     def run_cmd(cmd, **kw):
         kw.setdefault("env", env)
@@ -69,14 +69,14 @@ def main(wheel):
     kcli = bindir / ("kaggle.exe" if os.name == "nt" else "kaggle")
     r = run_cmd([str(kcli), "--version"], env=kenv, cwd=str(base), timeout=120)
     check("the kaggle command runs", not any(e in (r.stdout + r.stderr) for e in IMPORT_ERR), (r.stdout + r.stderr)[-500:])
-    # kllm's own credential check, with tokens Kaggle will reject: it must say "rejected/did not accept", never crash
+    # cllm's own credential check, with tokens Kaggle will reject: it must say "rejected/did not accept", never crash
     probe_root = base / "probe-root"
     for label, cred in (
         ("KGAT token", fake),
         ("kaggle.json", json.dumps({"username": "nobody_fake_xyz_999", "key": "0" * 32})),
     ):
         code = ("import os, pathlib, sys\n"
-                "root = pathlib.Path(os.environ['KLLM_ROOT']); root.mkdir(parents=True, exist_ok=True)\n"
+                "root = pathlib.Path(os.environ['CLLM_ROOT']); root.mkdir(parents=True, exist_ok=True)\n"
                 "(root / 'config.yaml').write_text('accounts: []\\n', encoding='utf-8')\n"
                 "from gateway import accounts\n"
                 "try:\n"
@@ -84,7 +84,7 @@ def main(wheel):
                 "    print('ACCEPTED')\n"
                 "except accounts.AccountError as e:\n"
                 "    print('MSG:', e)\n")
-        r = run_cmd([str(py), "-c", code], env={**env, "KLLM_ROOT": str(probe_root), "PROBE_CRED": cred},
+        r = run_cmd([str(py), "-c", code], env={**env, "CLLM_ROOT": str(probe_root), "PROBE_CRED": cred},
                     cwd=str(base), timeout=180)
         msg = r.stdout.strip()
         check(f"credential check runs and rejects a fake {label} cleanly",
@@ -92,7 +92,7 @@ def main(wheel):
               and r.returncode == 0, (msg + r.stderr)[-500:])
 
     print("first run:", flush=True)
-    r = run_cmd([str(kllm), "account", "list"], cwd=str(base), timeout=120)
+    r = run_cmd([str(cllm), "account", "list"], cwd=str(base), timeout=120)
     cfg = root / "config.yaml"
     check("first command writes a starter config without credentials", r.returncode == 0 and cfg.exists(), r.stderr[-400:])
     if not cfg.exists():
@@ -100,7 +100,7 @@ def main(wheel):
     cfg.write_text(cfg.read_text(encoding="utf-8").replace("relay_port: 8080", f"relay_port: {PORT}"), encoding="utf-8")
     # what the panel does after Kaggle accepts a token: append the first account to this exact starter config
     code = ("import os, pathlib, yaml\nfrom gateway import yamledit\n"
-            "p = pathlib.Path(os.environ['KLLM_ROOT']) / 'config.yaml'\n"
+            "p = pathlib.Path(os.environ['CLLM_ROOT']) / 'config.yaml'\n"
             "t = yamledit.append_account(p.read_text(encoding='utf-8'), {'name': 'kg1', 'user': 'smoke'})\n"
             "assert [a['name'] for a in yaml.safe_load(t)['accounts']] == ['kg1']\nprint('OK')\n")
     r = run_cmd([str(py), "-c", code], cwd=str(base), timeout=60)
@@ -108,7 +108,7 @@ def main(wheel):
 
     print("serve:", flush=True)
     log = open(base / "serve.log", "wb")
-    proc = subprocess.Popen([str(kllm), "serve"], env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(base),
+    proc = subprocess.Popen([str(cllm), "serve"], env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(base),
                             stdin=subprocess.DEVNULL)
     up = False
     for _ in range(90):
@@ -119,7 +119,7 @@ def main(wheel):
         except Exception:
             time.sleep(1)
     log.flush()
-    check("kllm serve starts and answers", up, (base / "serve.log").read_text(encoding="utf-8", errors="replace")[-1500:])
+    check("cllm serve starts and answers", up, (base / "serve.log").read_text(encoding="utf-8", errors="replace")[-1500:])
     if up:
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *a, **k):
@@ -133,11 +133,11 @@ def main(wheel):
         check("browser at / is sent to the panel", code_ == 307 and loc == "/admin", f"{code_} {loc}")
         try:
             html = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/admin", timeout=5).read().decode("utf-8", errors="replace")
-            check("panel loads", "kllm" in html.lower())
+            check("panel loads", "cllm" in html.lower())
         except Exception as e:
             check("panel loads", False, str(e))
         req = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", method="POST",
-                                     data=json.dumps({"model": "kllm", "messages": [{"role": "user", "content": "hi"}]}).encode(),
+                                     data=json.dumps({"model": "cllm", "messages": [{"role": "user", "content": "hi"}]}).encode(),
                                      headers={"Content-Type": "application/json"})
         t0 = time.time()
         try:
@@ -155,7 +155,7 @@ def main(wheel):
             check("update endpoint answers", False, str(e))
         if real_token:
             def panel_api(method, path, payload=None):
-                hdrs = {"X-Kllm-Panel": "1"}
+                hdrs = {"X-Cllm-Panel": "1"}
                 data = None
                 if payload is not None:
                     hdrs["Content-Type"] = "application/json"
@@ -185,17 +185,17 @@ def main(wheel):
             check("real account removes cleanly", st == 200 and d.get("ok") is True, f"{st} {d.get('msg', '')}")
 
     print("commands:", flush=True)
-    r = run_cmd([str(kllm), "update", "--check"], env={**env, "KLLM_NO_UPDATE_CHECK": "0"}, cwd=str(base), timeout=60)
-    check("kllm update --check runs", r.returncode in (0, 1) and "Traceback" not in r.stderr, r.stderr[-400:])
-    r = run_cmd([str(kllm), "uninstall", "--dry-run"], cwd=str(base), timeout=60)
-    check("kllm uninstall --dry-run lists the plan", r.returncode == 0 and "Uninstall the kllm-gateway package" in r.stdout,
+    r = run_cmd([str(cllm), "update", "--check"], env={**env, "CLLM_NO_UPDATE_CHECK": "0"}, cwd=str(base), timeout=60)
+    check("cllm update --check runs", r.returncode in (0, 1) and "Traceback" not in r.stderr, r.stderr[-400:])
+    r = run_cmd([str(cllm), "uninstall", "--dry-run"], cwd=str(base), timeout=60)
+    check("cllm uninstall --dry-run lists the plan", r.returncode == 0 and "Uninstall the cllm-gateway package" in r.stdout,
           (r.stdout + r.stderr)[-400:])
-    r = run_cmd([str(kllm), "shortcut", "--help"], cwd=str(base), timeout=60)
-    check("kllm shortcut is available", r.returncode == 0)
+    r = run_cmd([str(cllm), "shortcut", "--help"], cwd=str(base), timeout=60)
+    check("cllm shortcut is available", r.returncode == 0)
     if up:
-        r = run_cmd([str(kllm), "stop"], cwd=str(base), timeout=60)
+        r = run_cmd([str(cllm), "stop"], cwd=str(base), timeout=60)
         gone = proc.wait(timeout=30) is not None if r.returncode == 0 else False
-        check("kllm stop ends the relay", gone, r.stdout + r.stderr)
+        check("cllm stop ends the relay", gone, r.stdout + r.stderr)
     if proc.poll() is None:
         proc.kill()
     log.close()

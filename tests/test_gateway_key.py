@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from gateway import auth, common, relay
 
-KEY = "sk-kllm-s3cret"
+KEY = "sk-cllm-s3cret"
 LOCAL = ("127.0.0.1", 50000)
 LAN = ("192.168.1.20", 50000)
 
@@ -62,7 +62,7 @@ def test_relay_enforces_key_for_non_local_clients(relay_cfg):
     relay_cfg(gateway_api_key=KEY)
     local, lan = TestClient(relay.app, client=LOCAL), TestClient(relay.app, client=LAN)
     r = local.get("/v1/models")
-    assert r.status_code == 200 and {m["id"] for m in r.json()["data"]} >= {"kllm", "qwen3.6-35b-abliterated"}
+    assert r.status_code == 200 and {m["id"] for m in r.json()["data"]} >= {"cllm", "qwen3.6-35b-abliterated"}
     assert lan.get("/v1/models").status_code == 401
     ok = lan.get("/v1/models", headers={"Authorization": f"Bearer {KEY}"})
     assert ok.status_code == 200 and ok.json()["object"] == "list"

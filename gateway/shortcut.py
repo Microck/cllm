@@ -1,18 +1,18 @@
-"""`kllm shortcut`: a desktop / start-menu icon that starts kllm and opens the panel, like any desktop app.
+"""`cllm shortcut`: a desktop / start-menu icon that starts cllm and opens the panel, like any desktop app.
 
-Clicking the icon runs the same thing as typing `kllm`: start the relay in the background if it is not running,
+Clicking the icon runs the same thing as typing `cllm`: start the relay in the background if it is not running,
 then open the panel in the browser (the welcome page on a first run). No terminal window stays open.
 
   Windows  Desktop and Start menu shortcuts (.lnk) running pythonw -m gateway.cli setup (no console window)
-  macOS    ~/Applications/kllm.app, a minimal app bundle (also visible in Launchpad and Spotlight)
-  Linux    ~/.local/share/applications/kllm.desktop (app menus), plus a copy on ~/Desktop when it exists
+  macOS    ~/Applications/cllm.app, a minimal app bundle (also visible in Launchpad and Spotlight)
+  Linux    ~/.local/share/applications/cllm.desktop (app menus), plus a copy on ~/Desktop when it exists
 """
 import os, pathlib, shutil, subprocess, sys
 
 from . import common
 
-NAME = "kllm"
-COMMENT = "Start kllm and open its control panel"
+NAME = "cllm"
+COMMENT = "Start cllm and open its control panel"
 ASSETS = common.PKG_DIR / "assets"
 
 
@@ -21,7 +21,7 @@ def _home():
 
 
 def _python_gui():
-    """The interpreter that runs kllm, preferring pythonw on Windows (no console window)."""
+    """The interpreter that runs cllm, preferring pythonw on Windows (no console window)."""
     exe = pathlib.Path(sys.executable)
     if os.name == "nt":
         w = exe.with_name("pythonw.exe")
@@ -86,16 +86,16 @@ def _mac_create(app):
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>{NAME}</string>
   <key>CFBundleDisplayName</key><string>{NAME}</string>
-  <key>CFBundleIdentifier</key><string>dev.kllm.launcher</string>
+  <key>CFBundleIdentifier</key><string>dev.cllm.launcher</string>
   <key>CFBundleExecutable</key><string>{NAME}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 """, encoding="utf-8")
-    png = ASSETS / "kllm.png"
+    png = ASSETS / "cllm.png"
     if png.exists() and shutil.which("sips") and shutil.which("iconutil"):   # turn the PNG into an .icns
-        iconset = app / "Contents" / "Resources" / "kllm.iconset"
+        iconset = app / "Contents" / "Resources" / "cllm.iconset"
         iconset.mkdir(exist_ok=True)
         for size in (16, 32, 128, 256, 512):
             for scale, suffix in ((1, ""), (2, "@2x")):
@@ -104,11 +104,11 @@ def _mac_create(app):
                     subprocess.run(["sips", "-z", str(px), str(px), str(png), "--out",
                                     str(iconset / f"icon_{size}x{size}{suffix}.png")], capture_output=True)
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o",
-                        str(app / "Contents" / "Resources" / "kllm.icns")], capture_output=True)
+                        str(app / "Contents" / "Resources" / "cllm.icns")], capture_output=True)
         shutil.rmtree(iconset, ignore_errors=True)
         plist = app / "Contents" / "Info.plist"
         plist.write_text(plist.read_text(encoding="utf-8").replace(
-            "  <key>LSUIElement</key>", "  <key>CFBundleIconFile</key><string>kllm</string>\n  <key>LSUIElement</key>"),
+            "  <key>LSUIElement</key>", "  <key>CFBundleIconFile</key><string>cllm</string>\n  <key>LSUIElement</key>"),
             encoding="utf-8")
 
 
@@ -129,7 +129,7 @@ def _linux_entry():
         exec_line = f'env PYTHONPATH="{pp}" ' + exec_line
     return ("[Desktop Entry]\nType=Application\n"
             f"Name={NAME}\nComment={COMMENT}\nExec={exec_line}\n"
-            f"Icon={ASSETS / 'kllm.png'}\nTerminal=false\nCategories=Development;\n")
+            f"Icon={ASSETS / 'cllm.png'}\nTerminal=false\nCategories=Development;\n")
 
 
 def _linux_create():
@@ -149,7 +149,7 @@ def _remove_paths(cands):
     gone = []
     for p in cands:
         if p.is_dir() and p.suffix == ".app" and (p / "Contents" / "Info.plist").exists() \
-                and "dev.kllm.launcher" in (p / "Contents" / "Info.plist").read_text(encoding="utf-8", errors="ignore"):
+                and "dev.cllm.launcher" in (p / "Contents" / "Info.plist").read_text(encoding="utf-8", errors="ignore"):
             shutil.rmtree(p); gone.append(p)
         elif p.is_file() and _ours(p):
             p.unlink(); gone.append(p)
@@ -167,7 +167,7 @@ def create(log=print):
         for d in _win_dirs():
             d.mkdir(parents=True, exist_ok=True)
             lnk = d / f"{NAME}.lnk"
-            _win_create(lnk, target, args, workdir, ASSETS / "kllm.ico")
+            _win_create(lnk, target, args, workdir, ASSETS / "cllm.ico")
             made.append(lnk)
     elif sys.platform == "darwin":
         app = _mac_app()
@@ -176,12 +176,12 @@ def create(log=print):
     else:
         made = _linux_create()
     for p in made:
-        log(f"kllm: created {p}")
+        log(f"cllm: created {p}")
     return made
 
 
 def _ours(p):
-    """True only for a shortcut kllm wrote: its command is `gateway.cli setup` (a .lnk stores it as UTF-16)."""
+    """True only for a shortcut cllm wrote: its command is `gateway.cli setup` (a .lnk stores it as UTF-16)."""
     try:
         data = p.read_bytes()
     except OSError:
@@ -199,5 +199,5 @@ def remove(log=print):
         cands = _linux_paths()
     gone = _remove_paths(cands)
     for p in gone:
-        log(f"kllm: removed {p}")
+        log(f"cllm: removed {p}")
     return gone

@@ -1,4 +1,4 @@
-"""Live kernel resources for the panel: poll each backend's /__kllm/telemetry, keep an hour per account in memory.
+"""Live kernel resources for the panel: poll each backend's /__cllm/telemetry, keep an hour per account in memory.
 
 Each kernel samples itself every `telemetry_interval` seconds (kernel/server_kernel.tmpl.py, _telemetry_sample) and
 serves the samples behind its api key. The relay polls every live backend with `?since=<newest ts>`, so a poll
@@ -69,7 +69,7 @@ class TelemetryHub:
             a = b["account"]
             q = self.buf.get(a)
             since = q[-1]["ts"] if q else 0
-            url = b["url"].rstrip("/") + "/__kllm/telemetry"
+            url = b["url"].rstrip("/") + "/__cllm/telemetry"
             try:
                 r = await client.get(url, params={"since": since}, timeout=8.0,
                                      headers={"Authorization": "Bearer " + (b.get("api_key") or "")})

@@ -55,7 +55,7 @@ def test_no_account_fails_fast_instead_of_waiting(monkeypatch):
     monkeypatch.setattr(relay, "_admit", lambda *a, **k: ([], None))
     import time
     t0 = time.time()
-    r = TestClient(relay.app, client=LOCAL).post("/v1/chat/completions", json={"model": "kllm", "messages": [{"role": "user", "content": "hi"}]})
+    r = TestClient(relay.app, client=LOCAL).post("/v1/chat/completions", json={"model": "cllm", "messages": [{"role": "user", "content": "hi"}]})
     assert time.time() - t0 < 10
     assert r.status_code == 503 and r.json()["error"]["type"] == "no_account" and "/admin" in r.json()["error"]["message"]
 
@@ -69,5 +69,5 @@ def test_serve_opens_the_browser_only_for_a_person_at_a_screen():
     assert not cli.should_open_browser(a, env={}, isatty=False, platform="win32")              # service / ensure-serve
     assert not cli.should_open_browser(a, env={}, isatty=True, platform="linux")               # headless Linux
     assert not cli.should_open_browser(a, env={"SSH_CONNECTION": "x"}, isatty=True, platform="darwin")
-    assert not cli.should_open_browser(a, env={"KLLM_NO_BROWSER": "1"}, isatty=True, platform="win32")
+    assert not cli.should_open_browser(a, env={"CLLM_NO_BROWSER": "1"}, isatty=True, platform="win32")
     assert not cli.should_open_browser(argparse.Namespace(no_browser=True), env={}, isatty=True, platform="win32")

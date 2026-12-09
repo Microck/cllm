@@ -209,7 +209,7 @@ class AcpWorker(BaseWorker):
                 await c.set_model(self.model, info)
         except acp.AcpError as e:
             self.mgr.emit(self.sid, "message", self.wid, {"text": f"Could not select model {self.model}: {e}",
-                                                           "from": "kllm"})
+                                                           "from": "cllm"})
         self.client = c
         return c
 
@@ -226,7 +226,7 @@ class AcpWorker(BaseWorker):
                 if attempt == 2 or (seen is not None and self.updates != seen) or self.stopped or self.paused or self.interrupted:
                     raise
                 await self.close()
-                self.mgr.emit(self.sid, "message", self.wid, {"text": "The harness exited before answering; restarting it once.", "from": "kllm"})
+                self.mgr.emit(self.sid, "message", self.wid, {"text": "The harness exited before answering; restarting it once.", "from": "cllm"})
 
     async def cancel_turn(self):
         # The turn is marked running before the harness process is up (slow to spawn on Windows), and a cancel
@@ -296,9 +296,9 @@ class StreamWorker(BaseWorker):
     driver = "stream"
 
     def __init__(self, mgr, sid, wid, harness, model, cwd, env, claude_bin, role="worker", mcp_config=None,
-                 resume=None, kllm=False):
+                 resume=None, cllm=False):
         super().__init__(mgr, sid, wid, harness, model, cwd, env, role)
-        self.claude_bin, self.mcp_config, self.kllm = claude_bin, mcp_config, kllm
+        self.claude_bin, self.mcp_config, self.cllm = claude_bin, mcp_config, cllm
         self.claude_session = resume
         self.started_once = bool(resume)
         self.proc = None
@@ -311,8 +311,8 @@ class StreamWorker(BaseWorker):
         import uuid
         cmd = [self.claude_bin, "-p", text, "--output-format", "stream-json", "--verbose",
                "--permission-mode", "bypassPermissions"]
-        if self.model and not self.kllm:
-            cmd += ["--model", self.model]          # on kllm the model travels in ANTHROPIC_MODEL (see worker_env)
+        if self.model and not self.cllm:
+            cmd += ["--model", self.model]          # on cllm the model travels in ANTHROPIC_MODEL (see worker_env)
         if self.started_once:
             cmd += ["--resume", self.claude_session]
         else:

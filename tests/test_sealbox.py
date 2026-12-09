@@ -54,7 +54,7 @@ class FakeNtfy:
 @pytest.fixture
 def ntfy(monkeypatch):
     f = FakeNtfy()
-    monkeypatch.setenv("KLLM_NTFY_SERVER", f.url)
+    monkeypatch.setenv("CLLM_NTFY_SERVER", f.url)
     monkeypatch.setattr(rendezvous, "NTFY_MIN_POLL_S", 0.0)
     rendezvous._NTFY.clear()
     yield f
@@ -139,7 +139,7 @@ def test_stop_command_reaches_the_kernel_and_old_stops_are_ignored(ntfy):
 
 
 def test_unreachable_ntfy_is_reported_as_unknown(monkeypatch):
-    monkeypatch.setenv("KLLM_NTFY_SERVER", "http://127.0.0.1:9")
+    monkeypatch.setenv("CLLM_NTFY_SERVER", "http://127.0.0.1:9")
     monkeypatch.setattr(rendezvous, "NTFY_MIN_POLL_S", 0.0)
     rendezvous._NTFY.clear()
     assert rendezvous.latest_events_checked(cfg()) == (False, [])
@@ -163,7 +163,7 @@ def test_first_run_creates_config_from_kaggle_json(tmp_path, monkeypatch):
     assert setup.ensure_config(root, log=lambda *a: None) is True
     c = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
     assert c["accounts"][0]["user"] == "alice" and rendezvous.mode(c) == "ntfy"
-    assert rendezvous._real(c["rendezvous_secret"]) and c["gateway_api_key"].startswith("sk-kllm-")
+    assert rendezvous._real(c["rendezvous_secret"]) and c["gateway_api_key"].startswith("sk-cllm-")
 
 
 def test_first_run_from_env_credentials_stores_a_private_copy(tmp_path, monkeypatch):

@@ -6,7 +6,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kernel_loader import load_kernel, llama_argv
 
-KEY = "kllm-testkey"
+KEY = "cllm-testkey"
 IMG = {"hf": "acme/img", "runtime": "diffusers", "kind": "image", "vram_gb": 8,
        "opts": {"steps": 4, "guidance_scale": 0.0, "size": "512x512", "warmup": False}}
 VID = {"hf": "acme/vid", "runtime": "diffusers", "kind": "video", "vram_gb": 12,
@@ -1096,9 +1096,9 @@ def test_wan_14b_vae_decode_wrap_reclaims_memory(fake_libs):
 
     # Wrap decode first with None, then with actual transformer
     rt._wrap_vae_decode(vae, None)
-    assert getattr(vae, "_kllm_cleanup_wrapped", False) is True
+    assert getattr(vae, "_cllm_cleanup_wrapped", False) is True
     rt._wrap_vae_decode(vae, tr)
-    assert tr in vae._kllm_extra_targets
+    assert tr in vae._cllm_extra_targets
 
     # Call decode and verify it cleans before and after
     res = vae.decode("dummy_latents")

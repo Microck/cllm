@@ -1,5 +1,5 @@
 // New session. GET /admin/api/agents/harnesses, /guardrails, /playbooks, /admin/api/config (repo root), /admin/api/state
-// (kllm chat models for the model fields); POST /admin/api/agents/sessions, /admin/api/agents/playbooks (save a flow).
+// (cllm chat models for the model fields); POST /admin/api/agents/sessions, /admin/api/agents/playbooks (save a flow).
 // Workflow mode builds a graph of steps: each step picks its own harness and model and waits for the steps it needs.
 import { get, post } from "../../api.js";
 import { html, raw, render, $, $$, icon, act, errorBox, loading, pref, setPref, toast } from "../../ui.js";
@@ -7,7 +7,7 @@ import { html, raw, render, $, $$, icon, act, errorBox, loading, pref, setPref, 
 // a starting point people can edit: plan with one harness, build on the pool, review with another
 const TEMPLATE = (h, pool) => [
   { id: "plan", title: "Plan", harness: h[0], model: "", after: [], objective: "Read the code involved and write PLAN.md: the files to change, the steps, and how to check the result. Do not edit code." },
-  { id: "build", title: "Build", harness: h.includes("opencode") ? "opencode" : h[0], model: pool ? "kllm/" + pool : "", after: ["plan"], objective: "Follow PLAN.md from the plan step. Make the change and run the checks it names." },
+  { id: "build", title: "Build", harness: h.includes("opencode") ? "opencode" : h[0], model: pool ? "cllm/" + pool : "", after: ["plan"], objective: "Follow PLAN.md from the plan step. Make the change and run the checks it names." },
   { id: "review", title: "Review", harness: h[1] || h[0], model: "", after: ["build"], objective: "Review the diff against PLAN.md. Fix real bugs you find; list anything left in REVIEW.md." },
 ];
 
@@ -42,7 +42,7 @@ export async function mount(el, ctx) {
     const known = !val || list.some(m => m.id === val);
     return html`<select class="k-select k-model-sel" ${attrs}>
       <option value="" ${!val ? "selected" : ""}>Harness default</option>
-      ${groups.map(g => html`<optgroup label="${g === "kllm pool" ? "kllm pool (Kaggle)" : g}">${list.filter(m => m.group === g).map(m => html`<option value="${m.id}" ${m.id === val ? "selected" : ""}>${m.label}${g === "kllm pool" && serving.includes(m.label) ? " · serving" : ""}</option>`)}</optgroup>`)}
+      ${groups.map(g => html`<optgroup label="${g === "cllm pool" ? "cllm pool (Kaggle)" : g}">${list.filter(m => m.group === g).map(m => html`<option value="${m.id}" ${m.id === val ? "selected" : ""}>${m.label}${g === "cllm pool" && serving.includes(m.label) ? " · serving" : ""}</option>`)}</optgroup>`)}
       ${!known ? html`<option value="${val}" selected>${val}</option>` : ""}
       <option value="__other">Other model id</option></select>`;
   };
@@ -86,13 +86,13 @@ export async function mount(el, ctx) {
     const mb = $("#n-model-box", el), cur = st.model || "";
     mb.hidden = st.mode === "playbook" || st.mode === "flow";
     if (!mb.hidden && !(st.custom && $("#n-model", el) && document.activeElement === $("#n-model", el))) render(mb, modelSel(hh && hh.id, cur, raw('id="n-model" aria-label="Model"'), st.custom));
-    $("#n-team-note", el).textContent = st.mode === "team" ? "The lead plans and starts workers through kllm's tools." : st.mode === "flow" ? "kllm runs the steps in order; steps that wait for nothing run side by side." : "";
+    $("#n-team-note", el).textContent = st.mode === "team" ? "The lead plans and starts workers through cllm's tools." : st.mode === "flow" ? "cllm runs the steps in order; steps that wait for nothing run side by side." : "";
     const askOk = st.mode === "playbook" || (st.mode === "flow" ? steps.every(x => (usable.find(u => u.id === x.harness) || {}).ask) : hh && hh.ask);
     const askBtn = $('[data-perm="ask"]', el);
     askBtn.disabled = !askOk;
     if (!askOk && st.perm === "ask") { st.perm = "skip"; paint(); return; }
     $("#n-perm-note", el).textContent = st.perm === "skip"
-      ? "Skip lets agents act without asking. They still work in their own worktree, kllm refuses never-touch paths, and you can undo to any checkpoint."
+      ? "Skip lets agents act without asking. They still work in their own worktree, cllm refuses never-touch paths, and you can undo to any checkpoint."
       : `Permission requests from the harness wait in your Inbox. ${hh ? hh.name : "The harness"} decides what it asks about, from its own settings.`;
     if (!askOk) $("#n-perm-note", el).textContent += ` Ask needs an ACP harness; ${hh ? hh.name : "this one"} runs without one here.`;
   };

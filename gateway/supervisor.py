@@ -1,6 +1,6 @@
 """
-kllm supervisor — the control loop that runs the Kaggle GPU pool like a server fleet
-(`kllm watch`, or the kllm-supervisor systemd service).
+cllm supervisor — the control loop that runs the Kaggle GPU pool like a server fleet
+(`cllm watch`, or the cllm-supervisor systemd service).
 
 Every tick (health_interval_seconds):
   1. observe   read every kernel's latest status from the gist once; update each pending launch
@@ -134,7 +134,7 @@ class Supervisor:
                 _log(f"[{account}] launch {model} ({reason})")
                 r = orch.launch(model_key=model, account=account, wait=False, origin="auto", log=lg)
                 if not r and any("weekly GPU quota" in m for m in seen):
-                    # Kaggle's own count beats kllm's estimate: retrying every 20 min only fails again
+                    # Kaggle's own count beats cllm's estimate: retrying every 20 min only fails again
                     until = common.mark_quota_exhausted(account)
                     self._fail(account, "Kaggle says this account's weekly GPU quota is used up",
                                minutes=max(1, int((until - time.time()) // 60)))
@@ -455,7 +455,7 @@ class Supervisor:
 
 def supervise(desired=None):
     if desired:
-        # legacy `kllm watch --size N`: an always-on minimum for this run
+        # legacy `cllm watch --size N`: an always-on minimum for this run
         cfg = common.load_config()
         if int(cfg.get("desired_pool") or 0) != desired:
             common.set_config_value("desired_pool", desired)

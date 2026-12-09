@@ -27,7 +27,7 @@ export async function mount(el, ctx) {
     if (tab === "general") {
       render(box, html`
         ${line(html`Run models on <select class="k-select k-inline" data-key="hardware" aria-label="hardware">${[...Object.entries(cfg.colab_gpus).map(([g, gb]) => [`colab:${g}`, `a Colab ${g} (${gb} GB)`]), ["kaggle", "Kaggle's two T4s (30 GB)"]].map(([k, n]) => html`<option value="${k}" ${k === cfg.hardware ? "selected" : ""}>${n}</option>`)}</select>.`, "Only accounts of this runtime launch. Bigger Colab GPUs spend compute units faster. Pick a model that fits the GPU.")}
-        ${line(html`Use ${sel("default_model", "chat")} when a client asks for <code>kllm</code>.`)}
+        ${line(html`Use ${sel("default_model", "chat")} when a client asks for <code>cllm</code>.`)}
         ${line(html`Make images with ${sel("default_image_model", "image", true)} and videos with ${sel("default_video_model", "video", true)}.`)}
         ${line(html`Check kernel health every ${numIn("health_interval_seconds", cfg.health_interval_seconds, 20, 600)} s.`)}
         ${line(html`Replace a kernel after ${numIn("health_fail_limit", cfg.health_fail_limit, 1, 10)} failed checks in a row.`)}
@@ -40,20 +40,20 @@ export async function mount(el, ctx) {
         <div class="k-setting"><p>Gateway key: <code id="se-key">${cfg.gateway_key_set ? cfg.gateway_key_preview : "not set"}</code></p>
           <p class="k-note">Requests from this machine need no key. Other devices and the tunnel must send it as a Bearer token.</p>
           <div class="k-acts" style="margin-top:12px"><button class="k-btn k-sm" data-reveal>Reveal and copy</button><button class="k-btn k-sm" data-rotate>${cfg.gateway_key_set ? "Rotate key" : "Create a key"}</button></div><div id="se-rot"></div></div>
-        ${line(html`${tog("remote_enabled", cfg.remote_enabled)} Reach kllm from anywhere through a Cloudflare tunnel.`,
+        ${line(html`${tog("remote_enabled", cfg.remote_enabled)} Reach cllm from anywhere through a Cloudflare tunnel.`,
           cfg.remote_url ? `Tunnel address: ${cfg.remote_url}${cfg.tunnel_running ? "" : " (not running)"}` : cfg.remote_enabled ? "The address shows up a few seconds after the tunnel starts." : "")}
         ${!cfg.gateway_key_set ? html`<p class="k-note k-wait-t">Create a gateway key before turning on the tunnel: without one, remote callers are refused.</p>` : ""}
         <div class="k-setting"><p>Relay listens on <code>${cfg.relay}</code>.</p></div>`);
     } else if (tab === "connect") {
       const base = (cfg.relay || "http://127.0.0.1:8080") + "/v1";
       render(box, html`
-        <div class="k-setting"><p>Any client that speaks the OpenAI API can use kllm: point it at <code>${base}</code> and any key from this machine.</p>
+        <div class="k-setting"><p>Any client that speaks the OpenAI API can use cllm: point it at <code>${base}</code> and any key from this machine.</p>
           <div class="k-acts" style="margin-top:12px"><button class="k-btn k-sm" data-copy-base="${base}">${icon("copy")}Copy the base URL</button><a class="k-btn k-sm" href="#connect">Open the Connect page</a></div></div>
         <div class="k-setting"><p>Claude Code on your pool: run the launcher. It picks the running model and matches the context.</p>
-          <div class="k-copy" style="margin-top:10px"><code>claude-kllm</code><button class="k-btn k-xs" data-copy-cmd="claude-kllm">Copy</button></div></div>
-        <div class="k-setting"><p>opencode with kllm as a provider:</p>
-          <div class="k-copy" style="margin-top:10px"><code>opencode -m kllm/kllm</code><button class="k-btn k-xs" data-copy-cmd="opencode -m kllm/kllm">Copy</button></div></div>
-        <div class="k-setting"><p>Tools over MCP: kllm registers itself as an MCP server in Claude Code, opencode, Antigravity and Gemini CLI, so an agent can start, steer and stop kllm workers. Set it up from the Connect page.</p></div>
+          <div class="k-copy" style="margin-top:10px"><code>claude-cllm</code><button class="k-btn k-xs" data-copy-cmd="claude-cllm">Copy</button></div></div>
+        <div class="k-setting"><p>opencode with cllm as a provider:</p>
+          <div class="k-copy" style="margin-top:10px"><code>opencode -m cllm/cllm</code><button class="k-btn k-xs" data-copy-cmd="opencode -m cllm/cllm">Copy</button></div></div>
+        <div class="k-setting"><p>Tools over MCP: cllm registers itself as an MCP server in Claude Code, opencode, Antigravity and Gemini CLI, so an agent can start, steer and stop cllm workers. Set it up from the Connect page.</p></div>
         <p class="k-note" style="margin-top:20px">Other devices need the gateway key from the <a href="#settings/keys">Keys and tunnel</a> tab.</p>`);
     } else if (tab === "files") {
       render(box, html`<div class="k-acts" style="margin-top:0"><button class="k-btn k-sm" data-file="config" aria-pressed="true">config.yaml</button><button class="k-btn k-sm" data-file="models">models.yaml</button>
@@ -68,7 +68,7 @@ export async function mount(el, ctx) {
   };
   const showFile = async which => {
     const r = await get(`/admin/api/config/raw?file=${which}`);
-    render($("#se-file", el), r.ok ? html`<p class="k-note">${r.data.file}${r.data.masked ? " · secrets are hidden" : ""} · read only. Edit it with a text editor; kllm picks up changes.</p>
+    render($("#se-file", el), r.ok ? html`<p class="k-note">${r.data.file}${r.data.masked ? " · secrets are hidden" : ""} · read only. Edit it with a text editor; cllm picks up changes.</p>
       <pre class="k-code k-file-view">${r.data.text}</pre>` : errorBox(r.error));
   };
   const save = async (key, value, node) => {
@@ -115,7 +115,7 @@ export async function mount(el, ctx) {
       if (!r.ok) { toast(r.error, true); return; }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" }));
-      a.download = `kllm-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
+      a.download = `cllm-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
       toast("Backup saved: config.yaml and models.yaml in one file.");
     }
   });

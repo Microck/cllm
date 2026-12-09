@@ -10,7 +10,7 @@ export async function mount(el, ctx) {
 }
 export function update() { return false; }
 
-// Three-step explainer for empty pages: what the thing is, how it is used, what kllm enforces.
+// Three-step explainer for empty pages: what the thing is, how it is used, what cllm enforces.
 const how = steps => html`<div class="k-how">${steps.map(([t, d], i) => html`<div><i>${i + 1}</i><b>${t}</b><p>${d}</p></div>`)}</div>`;
 const head = (kick, title, sub, action) => html`<span class="k-kicker">Agents · ${kick}</span><h1 class="k-head">${title}<br><span>${sub}</span></h1>${action ? html`<div class="k-acts">${action}</div>` : ""}`;
 
@@ -40,7 +40,7 @@ async function playbooks(el, ctx) {
       <label><span>Name</span><input class="k-field" id="pb-name" value="${b ? b.name : ""}"></label>
       <label><span>Description</span><input class="k-field" id="pb-desc" value="${b ? b.description || "" : ""}"></label>
       <label><span>Default goal</span><textarea class="k-textarea" id="pb-goal" rows="2">${b ? b.goal || "" : ""}</textarea></label>
-      <label><span>Folder</span><input class="k-field" id="pb-cwd" value="${b ? b.cwd || "" : ""}" placeholder="kllm's own folder when empty"></label>
+      <label><span>Folder</span><input class="k-field" id="pb-cwd" value="${b ? b.cwd || "" : ""}" placeholder="cllm's own folder when empty"></label>
       <label><span>Lead</span><select class="k-select" id="pb-lead"><option value="">No lead: workers start at once</option>${opts(b && b.lead ? b.lead.harness : "")}</select></label>
       <label><span>Permissions</span><select class="k-select" id="pb-perm"><option value="skip">Skip permissions</option><option value="ask" ${b && b.permission_mode === "ask" ? "selected" : ""}>Ask before risky changes</option></select></label>
       <div><span class="k-chart-title">Workers</span><div id="pb-workers"></div><button type="button" class="k-btn k-sm" data-addw>${icon("plus")}Add worker</button></div><div id="pb-err"></div></div>`,

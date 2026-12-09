@@ -1,6 +1,6 @@
 # Models
 
-kllm ships a registry of models in `models.yaml` and can add any GGUF or diffusers repo from Hugging Face.
+cllm ships a registry of models in `models.yaml` and can add any GGUF or diffusers repo from Hugging Face.
 
 ## Which chat model should I use?
 | key | what | context | measured on 2×T4 |
@@ -19,10 +19,10 @@ Which one?
   It thinks before answering, so short replies take a few seconds longer.
 - **Fastest turnaround:** `qwen3-coder-30b-abliterated`. Same tool-call reliability, no thinking,
   but 96K context and slightly more prone to confident mistakes in long summaries.
-- Run both at once on two accounts (`kllm up --model qwen3-coder-30b-abliterated`), then pick per
-  session: `KLLM_MODEL=qwen3-coder-30b-abliterated claude-kllm`.
+- Run both at once on two accounts (`cllm up --model qwen3-coder-30b-abliterated`), then pick per
+  session: `CLLM_MODEL=qwen3-coder-30b-abliterated claude-cllm`.
 
-Add any GGUF from the panel (Models, then Add from Hugging Face) or with `kllm add <repo>`. Keep weights + KV under ~28 GB. Image and video models: see *Any model* below.
+Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm add <repo>`. Keep weights + KV under ~28 GB. Image and video models: see *Any model* below.
 
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all
@@ -33,13 +33,13 @@ autoscaled like chat models (a request for a model that is not running starts it
 
 **Add a model with one command** (or paste it in the panel: *Add a model* -> Inspect -> Add):
 ```bash
-kllm add mradermacher/Some-Model-abliterated-i1-GGUF            # GGUF -> llama.cpp chat model
-kllm add https://huggingface.co/org/name --file Q5_K_M --ctx 65536 --name my-model --default
-kllm add stabilityai/sdxl-turbo                                 # diffusers repo -> image model
-kllm add Lightricks/LTX-Video --dry-run                         # inspect only: prints the entry, writes nothing
-kllm up --model sdxl-turbo                                      # or just send a request: autoscale starts it
+cllm add mradermacher/Some-Model-abliterated-i1-GGUF            # GGUF -> llama.cpp chat model
+cllm add https://huggingface.co/org/name --file Q5_K_M --ctx 65536 --name my-model --default
+cllm add stabilityai/sdxl-turbo                                 # diffusers repo -> image model
+cllm add Lightricks/LTX-Video --dry-run                         # inspect only: prints the entry, writes nothing
+cllm up --model sdxl-turbo                                      # or just send a request: autoscale starts it
 ```
-`kllm add` asks the HuggingFace API (public repos need no token; `hf_token` in `config.yaml` for gated ones):
+`cllm add` asks the HuggingFace API (public repos need no token; `hf_token` in `config.yaml` for gated ones):
 - **GGUF repo**: lists the `.gguf` files (split files grouped) and picks the best quant that fits 2xT4 with
   room for context (imatrix `i1-Q4_K_M`, then `Q4_K_M`, `Q4_K_S`/`IQ4_XS`; `Q5_K_M` when the model is small),
   reads the context length and KV shape from the GGUF header, bounds `ctx` by VRAM, estimates VRAM, and writes
@@ -60,14 +60,14 @@ curl -s http://127.0.0.1:8080/v1/images/generations -H 'Content-Type: applicatio
   "negative_prompt": "blurry", "steps": 4, "guidance_scale": 0, "seed": 42}' \
  | python3 -c "import sys,json,base64; d=json.loads(sys.stdin.read()); open('out.png','wb').write(base64.b64decode(d['data'][0]['b64_json']))"
 
-# video: kllm-specific, returns an mp4 as base64
+# video: cllm-specific, returns an mp4 as base64
 curl -s http://127.0.0.1:8080/v1/videos/generations -H 'Content-Type: application/json' -d '{
   "model": "ltx-video", "prompt": "waves rolling onto a beach", "size": "704x480", "num_frames": 49, "fps": 24,
   "steps": 30, "guidance_scale": 3, "seed": 1}' \
  | python3 -c "import sys,json,base64; d=json.loads(sys.stdin.read()); open('out.mp4','wb').write(base64.b64decode(d['data'][0]['b64_mp4']))"
 ```
 Responses: images `{"created", "data": [{"b64_json", "seed"}]}`; videos `{"created", "data": [{"b64_mp4", "seed"}], "fps", "frames"}`;
-errors `{"error": {"message", "type"}}`. Chat clients (opencode, Claude Code, `claude-kllm`) are unchanged and never
+errors `{"error": {"message", "type"}}`. Chat clients (opencode, Claude Code, `claude-cllm`) are unchanged and never
 pick an image/video model. The panel's model library shows chat/image/video badges and has an *Images* test box.
 
 **How it works.** The kernel pip-installs what the Kaggle image lacks (diffusers, transformers, accelerate,
@@ -78,11 +78,11 @@ use, with the same API-key check. Generation takes minutes, so the kernel's keep
 request to `200 application/json` after 60 s and sends a space every 10 s (valid JSON whitespace), then the
 JSON body, or a JSON `error` object if it fails late (the HTTP status is then already 200: check for `error`).
 The relay waits for a free backend slot without bytes, so a client behind the public tunnel should give image
-requests a start-up allowance (~10 min cold) or pre-start the model with `kllm up`.
+requests a start-up allowance (~10 min cold) or pre-start the model with `cllm up`.
 
 **What does not fit.** 2xT4 is 30 GB of VRAM and 31 GB of RAM: a ~230B model such as **MiniMax-M2** does not fit
 (even at 2-bit it is far above 30 GB), and MiniMax's **Hailuo** video model is not open-weights, so neither can be
 added. Large video models (Wan 14B, HunyuanVideo 13B, CogVideoX-5B, FLUX) exceed a T4 and fall back to very slow
-sequential offload or are refused by `kllm add`. The shipped `sdxl-turbo`, `wan2.1-t2v-1.3b` and `ltx-video` entries are
+sequential offload or are refused by `cllm add`. The shipped `sdxl-turbo`, `wan2.1-t2v-1.3b` and `ltx-video` entries are
 marked `unverified`: repos and sizes were checked, they were never launched on a real GPU, and fp16 (instead of the
 published bf16) can degrade or break some video models.

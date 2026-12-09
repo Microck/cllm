@@ -1,4 +1,4 @@
-"""First run without any Kaggle credentials never dead-ends: kllm writes a starter config and opens the panel's
+"""First run without any Kaggle credentials never dead-ends: cllm writes a starter config and opens the panel's
 welcome page, where the user pastes a token (or drops kaggle.json)."""
 import pathlib, sys
 
@@ -19,12 +19,12 @@ def test_starter_config_without_credentials(tmp_path, monkeypatch):
     out = []
     assert setup.ensure_config(root, log=out.append, allow_empty=True) is True
     c = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
-    assert c["accounts"] == [] and rendezvous._real(c["rendezvous_secret"]) and c["gateway_api_key"].startswith("sk-kllm-")
+    assert c["accounts"] == [] and rendezvous._real(c["rendezvous_secret"]) and c["gateway_api_key"].startswith("sk-cllm-")
     assert "setup page" in out[0]
     assert (root / "models.yaml").exists()
 
 
-def test_bare_kllm_opens_the_welcome_page(tmp_path, monkeypatch, capsys):
+def test_bare_cllm_opens_the_welcome_page(tmp_path, monkeypatch, capsys):
     _no_creds(monkeypatch, tmp_path)
     root = tmp_path / "root"; root.mkdir()
     monkeypatch.setattr(common, "ROOT", root)
@@ -33,7 +33,7 @@ def test_bare_kllm_opens_the_welcome_page(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(common, "ensure_serve", lambda **kw: started.append(kw) or True)
     import webbrowser
     monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url))
-    monkeypatch.setattr(sys, "argv", ["kllm"])
+    monkeypatch.setattr(sys, "argv", ["cllm"])
     cli.main([])
     assert started and opened == ["http://127.0.0.1:8080/admin#welcome"]
     assert "choose Colab or Kaggle" in capsys.readouterr().out
@@ -63,6 +63,6 @@ def test_detect_account_reads_utf16_access_token(tmp_path, monkeypatch):
     tok_file.parent.mkdir(parents=True)
     tok_file.write_text("KGAT_" + "ab12" * 8 + "\n", encoding="utf-16")
     monkeypatch.setattr(subprocess, "run",
-                        lambda *a, **kw: types.SimpleNamespace(stdout="KLLM_USER=alice\n", stderr="", returncode=0))
+                        lambda *a, **kw: types.SimpleNamespace(stdout="CLLM_USER=alice\n", stderr="", returncode=0))
     got = setup.detect_account(tmp_path / "root")
     assert got == {"name": "kg1", "user": "alice", "access_token": str(tok_file)}

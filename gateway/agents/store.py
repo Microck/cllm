@@ -1,4 +1,4 @@
-"""SQLite store for kllm Agents (BACKEND_SPEC.md, "What data does the Agents workspace need?").
+"""SQLite store for cllm Agents (BACKEND_SPEC.md, "What data does the Agents workspace need?").
 
 One file, <root>/state/agents.db, WAL mode. Events are append-only and their integer id is the stream cursor
 (Last-Event-ID). JSON-shaped fields are stored as TEXT and decoded on read. All access goes through one

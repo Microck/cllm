@@ -1,6 +1,6 @@
 {
  "id": "__USER__/__SLUG__",
- "title": "kllm-server",
+ "title": "cllm-server",
  "code_file": "server_kernel.py",
  "language": "python",
  "kernel_type": "script",

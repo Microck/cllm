@@ -52,7 +52,7 @@ export async function mount(el, ctx) {
       <label><span>Description</span><input class="k-field" id="e-desc" value="${m.desc || ""}"></label>
       ${m.kind === "chat" ? html`<label><span>Context, tokens</span><input class="k-field" id="e-ctx" type="number" min="2048" step="1024" value="${m.ctx || ""}"></label>` : ""}
       <details class="k-adv"><summary>Advanced</summary><label><span>llama-server arguments, one per line</span><textarea class="k-textarea k-mono" id="e-args" rows="6">${(m.args || []).join("\n")}</textarea></label>
-        <p class="k-note">Each line is one argument, for example <code>--temp</code> then <code>0.6</code>. kllm checks them before saving.</p></details>
+        <p class="k-note">Each line is one argument, for example <code>--temp</code> then <code>0.6</code>. cllm checks them before saving.</p></details>
       <div id="e-err"></div></div>`,
       foot: html`<button class="k-btn k-primary" data-save>Save</button>${m.kind === "chat" && !m.default ? html`<button class="k-btn" data-def>Make default</button>` : ""}<button class="k-btn k-push" data-del>Remove</button>` });
     $("[data-save]", s.el).onclick = async e => {
@@ -79,7 +79,7 @@ export async function mount(el, ctx) {
 
   // ---- add from Hugging Face: search, inspect, pick a file, confirm ----
   const addSheet = (inspectOnly = false) => {
-    const s = sheet({ title: inspectOnly ? "Inspect a repo" : "Add a model", sub: inspectOnly ? "Paste a Hugging Face repo. kllm checks how it fits two T4s, lists its GGUF files and shows what would land in models.yaml." : "Search Hugging Face, or paste a repo such as org/name. kllm checks it fits two T4s.", wide: true,
+    const s = sheet({ title: inspectOnly ? "Inspect a repo" : "Add a model", sub: inspectOnly ? "Paste a Hugging Face repo. cllm checks how it fits two T4s, lists its GGUF files and shows what would land in models.yaml." : "Search Hugging Face, or paste a repo such as org/name. cllm checks it fits two T4s.", wide: true,
       body: html`<div class="k-form"><input class="k-field k-wide" id="a-q" placeholder="${inspectOnly ? "org/name, or https://huggingface.co/..." : "qwen3 27b, or org/name"}" aria-label="Search or repo">
         ${inspectOnly ? "" : html`<label class="k-check"><input type="checkbox" id="a-abl" checked> Prefer abliterated GGUF builds</label>`}</div>
         <div id="a-res" style="margin-top:16px"></div>`, foot: html`` });
@@ -101,7 +101,7 @@ export async function mount(el, ctx) {
       const x = r.data;
       render(res, html`<h3 class="k-sub-title">${x.repo}</h3><p class="k-spec">${x.kind} · ${x.runtime} · ${x.weights_gb ? x.weights_gb + " GB weights · " : ""}${x.vram_gb ? "about " + x.vram_gb + " GB VRAM · " : ""}${x.ctx ? num(x.ctx) + " context" : ""}</p>
         ${x.warnings && x.warnings.length ? html`<div class="k-banner k-warn" style="margin-top:12px"><i class="k-dot"></i><span>${x.warnings.join(" ")}</span></div>` : ""}
-        ${!x.abliterated ? html`<p class="k-note k-wait-t" style="margin-top:10px">This build is not abliterated. Every chat model kllm ships is.</p>` : ""}
+        ${!x.abliterated ? html`<p class="k-note k-wait-t" style="margin-top:10px">This build is not abliterated. Every chat model cllm ships is.</p>` : ""}
         ${x.files && x.files.length > 1 ? html`<div class="k-form" style="margin-top:14px"><label><span>File</span><select class="k-select" id="a-file">${x.files.map(f => html`<option value="${f.file}" ${f.file === x.chosen ? "selected" : ""}>${f.quant || f.file} · ${f.size_gb} GB${f.parts > 1 ? ` · ${f.parts} parts` : ""}</option>`)}</select></label></div>` : ""}
         <div class="k-form" style="margin-top:14px"><label><span>Name in models.yaml</span><input class="k-field" id="a-name" value="${x.key}"></label>
           ${x.kind === "chat" ? html`<label class="k-check"><input type="checkbox" id="a-def"> Make it the default chat model</label>` : ""}</div><div id="a-err"></div>`);

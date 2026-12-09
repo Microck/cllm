@@ -1,7 +1,7 @@
-# How kllm works
+# How cllm works
 
 This page explains what happens between your tool and the GPU, and why each piece exists.
-Start with the [README](../README.md) if you have not run kllm yet.
+Start with the [README](../README.md) if you have not run cllm yet.
 
 ## What keeps generation fast on two T4s?
 - **f16 KV cache.** On Turing GPUs a quantized (q8_0) KV cache sends llama.cpp's FlashAttention down a
@@ -14,7 +14,7 @@ Start with the [README](../README.md) if you have not run kllm yet.
 - **Prompt cache that survives agents:** 2 slots on one shared KV pool, 16 GB host-RAM prompt cache
   (`--cache-ram`) so side requests don't evict the conversation, context checkpoints for hybrid
   models, per-conversation backend affinity in the relay, and Claude Code's
-  `x-anthropic-billing-header` stripped by `claude-kllm`. Measured: **99%+ of each turn's prompt
+  `x-anthropic-billing-header` stripped by `claude-cllm`. Measured: **99%+ of each turn's prompt
   served from cache** at 55K context; agent steps take 1.5 to 3 s.
 - **Warm-up before "ready"**: the first real request is fast (a cold server took 33 s).
 - **Sampling = each model's published recommendation; no repeat/DRY penalties**: they penalise
@@ -45,7 +45,7 @@ impossible to hit:
 `gateway/scheduler.py` holds the whole policy (pure, unit-tested); the supervisor only executes it.
 - **On demand.** A request for a model that is not running starts it: the request is held (streaming
   clients get keep-alive comments) and continues automatically when the backend is ready (~8 to 10 min
-  cold). `claude-kllm` sizes Claude Code's window for the model that will start.
+  cold). `claude-cllm` sizes Claude Code's window for the model that will start.
 - **Parallel sessions.** Each conversation is placed once on the least-loaded backend of its model
   and stays there (its prompt cache lives there). More active sessions than slots → another backend
   is launched; when it is up, the overloaded backend sheds its *newest* session (cheapest to move).
@@ -60,9 +60,9 @@ impossible to hit:
   launched; the relay then *warm-hands* every session: it replays the session's latest prompt on the
   successor (1 output token) and only then moves it, so the next turn is a cache hit, not a full
   re-read. The old backend retires once empty (or at its hard cap). Sessions on a backend that dies
-  are handed off the same way. `kllm autoscale` / panel show every decision and why.
-- Settings: the panel's Autoscale page, or `kllm autoscale on|off` and `--max N`. Manual launches
-  (`kllm up`, panel) are never cancelled for lack of demand.
+  are handed off the same way. `cllm autoscale` / panel show every decision and why.
+- Settings: the panel's Autoscale page, or `cllm autoscale on|off` and `--max N`. Manual launches
+  (`cllm up`, panel) are never cancelled for lack of demand.
 
 ## How does the Kaggle kernel tell your PC where it is?
 The kernel opens a free cloudflared quick tunnel and posts its URL to [ntfy.sh](https://ntfy.sh) (free, no
@@ -75,7 +75,7 @@ straight through the tunnel, guarded by a per-kernel API key.
 Messages are sent on state changes plus a heartbeat every ~10 min, about 90 per 11-hour session. ntfy.sh allows
 250 messages a day per IP for anonymous use (its [`/v1/account`](https://ntfy.sh/v1/account) endpoint reports the limit). A publish
 takes about 0.2 to 0.8 s, which only affects startup, never requests. Prefer your own infrastructure? Set
-`ntfy_server:` to a self-hosted ntfy, or use a private GitHub gist (`kllm init --github-token <gist-scoped token>`).
+`ntfy_server:` to a self-hosted ntfy, or use a private GitHub gist (`cllm init --github-token <gist-scoped token>`).
 The code is in `gateway/rendezvous.py` and `gateway/sealbox.py`.
 
 ## How well does it hold up in a long agent session?
@@ -98,5 +98,5 @@ admission control above were built from it. Most of the wall time is the model's
 ## Where do I see what it is doing?
 - `logs/requests.jsonl`: one line per request: backend, prompt tokens, cached tokens, time to
   first token, output tokens (thinking vs answer), speed, loop cuts. Shown live in the panel.
-- `kllm sessions`: live sessions, their backends, load and handoffs; `kllm autoscale`: decisions.
-- `kllm status`, `kllm kstatus` (raw Kaggle state), `kllm doctor`, `journalctl --user -u kllm` (macOS: `<root>/logs/serve.log`).
+- `cllm sessions`: live sessions, their backends, load and handoffs; `cllm autoscale`: decisions.
+- `cllm status`, `cllm kstatus` (raw Kaggle state), `cllm doctor`, `journalctl --user -u cllm` (macOS: `<root>/logs/serve.log`).

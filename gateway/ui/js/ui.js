@@ -203,5 +203,5 @@ export function diffHtml(text) {
 export function debounce(fn, ms = 200) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
 // Read a stored preference (localStorage may be unavailable).
-export function pref(key, fallback) { try { const v = localStorage.getItem("kllm." + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } }
-export function setPref(key, v) { try { localStorage.setItem("kllm." + key, JSON.stringify(v)); } catch { /* private window */ } }
+export function pref(key, fallback) { try { const v = localStorage.getItem("cllm." + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } }
+export function setPref(key, v) { try { localStorage.setItem("cllm." + key, JSON.stringify(v)); } catch { /* private window */ } }

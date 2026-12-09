@@ -1,4 +1,4 @@
-"""kllm Agents runtime: sessions, workers, the event bus, permissions, checkpoints, approvals, schedules.
+"""cllm Agents runtime: sessions, workers, the event bus, permissions, checkpoints, approvals, schedules.
 
 Lives in the relay process (MANAGER). Everything the UI shows is persisted in store.py; worker processes are
 in memory only, so a relay restart marks unfinished sessions "stopped" (their checkpoints and worktrees stay).
@@ -343,37 +343,37 @@ class Manager:
     def _prompt(self, s, wid, contract, role):
         c = contract or {}
         notes = self._notes()
-        lines = [f"You are {'the lead' if role == 'lead' else 'worker ' + wid} in a kllm Agents session.",
+        lines = [f"You are {'the lead' if role == 'lead' else 'worker ' + wid} in a cllm Agents session.",
                  f"Session goal: {s['goal']}"]
         if role == "lead":
             names = ", ".join(r["id"] for r in harnesses.detect() if r["usable"])
             pool = self.pool_models()
-            lines += ["You coordinate. Use only the tools of the MCP server named `kllm` (ignore any other kllm or "
-                      "kllm-spawner server you may see; its tools are for a different purpose):",
+            lines += ["You coordinate. Use only the tools of the MCP server named `cllm` (ignore any other cllm or "
+                      "cllm-spawner server you may see; its tools are for a different purpose):",
                       "- post_plan(steps): publish the plan as a list of {text, owner, files}.",
                       "- spawn_worker(objective, harness, model, may_edit, must_not_touch): start a worker. "
                       f"Harnesses available here: {names}. Workers can mix harnesses.",
-                      "- list_models(): the models on the human's kllm pool and which are serving now.",
+                      "- list_models(): the models on the human's cllm pool and which are serving now.",
                       "- message_worker(to, text, mode): steer a worker (mode next_turn or interrupt; to may be all).",
                       "- stop_worker(to): stop a worker that is done or off track.",
                       "- get_session(): workers, their status and last message.",
                       "- request_approval(summary): ask the human before a risky step.",
                       "- finish_session(summary): end the session when the goal is met.",
-                      "To run work on a model from the kllm pool, start a worker with harness opencode and model "
-                      "kllm/<model key> (for example kllm/" + (pool[0]["key"] if pool else "<key>") + "). "
-                      "Never call the relay with curl and never read kllm's own source to learn these tools: "
+                      "To run work on a model from the cllm pool, start a worker with harness opencode and model "
+                      "cllm/<model key> (for example cllm/" + (pool[0]["key"] if pool else "<key>") + "). "
+                      "Never call the relay with curl and never read cllm's own source to learn these tools: "
                       "the descriptions above are complete.",
                       "Serving now on the pool: " + (", ".join(p["key"] for p in pool if p["serving"]) or "nothing") + ".",
-                      "kllm itself (relay, kernels, pool, this session's machinery) is not your task. If a model is "
+                      "cllm itself (relay, kernels, pool, this session's machinery) is not your task. If a model is "
                       "slow, missing or answers badly, tell the human in one sentence and continue; never debug, "
-                      "tune or edit kllm unless the goal explicitly asks for it.",
+                      "tune or edit cllm unless the goal explicitly asks for it.",
                       "When the human writes to you without a coding task, answer briefly and wait for the next "
                       "message; do not invent work. Call finish_session only when the goal is met.",
                       "Workers report back to you when they finish a turn. Keep each worker to one part of the code."]
         else:
             lines.append(f"Your objective: {c.get('objective') or s['goal']}")
             if s["mode"] in ("team", "playbook", "flow"):
-                lines.append("Other agents work in this session. The `kllm` MCP server gives you get_session() to see "
+                lines.append("Other agents work in this session. The `cllm` MCP server gives you get_session() to see "
                              "them and their last messages, message_worker(to, text) to tell one of them something "
                              "(to: an id such as W2, L for the lead, or all), and list_models().")
             for inp in c.get("inputs") or []:
@@ -387,31 +387,31 @@ class Manager:
                 lines.append("Report when: " + "; ".join(c["report_when"]))
         never = (s.get("guardrails") or {}).get("never_touch") or []
         if never:
-            lines.append("Never edit these paths (kllm reverts them): " + ", ".join(never))
+            lines.append("Never edit these paths (cllm reverts them): " + ", ".join(never))
         if notes:
             lines += ["Project notes:", notes]
         lines += ["Work in the current directory and stay inside it: never read or change files outside it.",
-                  "kllm (its relay, kernels, config, and any kllm or kllm-spawner MCP server or its files) runs this "
+                  "cllm (its relay, kernels, config, and any cllm or cllm-spawner MCP server or its files) runs this "
                   "session; it is not your task. Do not inspect, call or debug it unless the objective asks for it. "
                   "If the objective is only to wait or stand by, say you are ready in one line and stop.",
-                  "Do not commit: kllm checkpoints every change.",
+                  "Do not commit: cllm checkpoints every change.",
                   "When you finish, reply with a short summary of what changed and what is left."]
         return "\n".join(lines)
 
     def _mcp(self, sid, wid, driver, role="lead"):
-        env = {"KLLM_ROOT": str(common.ROOT), "PYTHONPATH": str(common.PKG_ROOT), "KLLM_AGENT_SESSION": sid,
-               "KLLM_AGENT_WORKER": wid, "KLLM_RELAY": self.relay_base(), "KLLM_AGENT_ROLE": role}
+        env = {"CLLM_ROOT": str(common.ROOT), "PYTHONPATH": str(common.PKG_ROOT), "CLLM_AGENT_SESSION": sid,
+               "CLLM_AGENT_WORKER": wid, "CLLM_RELAY": self.relay_base(), "CLLM_AGENT_ROLE": role}
         if driver == "acp":
-            return [{"name": "kllm", "command": sys.executable, "args": ["-m", "gateway.mcp_server"],
+            return [{"name": "cllm", "command": sys.executable, "args": ["-m", "gateway.mcp_server"],
                      "env": [{"name": k, "value": v} for k, v in env.items()]}]
-        return {"mcpServers": {"kllm": {"command": sys.executable, "args": ["-m", "gateway.mcp_server"], "env": env}}}
+        return {"mcpServers": {"cllm": {"command": sys.executable, "args": ["-m", "gateway.mcp_server"], "env": env}}}
 
     def pool_note(self, harness, model):
-        """A worker on kllm's own models with no chat kernel serving would sit at "working" with no output for the
-        6 to 30 minutes a kernel needs (seen 2026-11-10: the lead went digging through kllm's files to find out why).
+        """A worker on cllm's own models with no chat kernel serving would sit at "working" with no output for the
+        6 to 30 minutes a kernel needs (seen 2026-11-10: the lead went digging through cllm's files to find out why).
         -> a sentence for the timeline and the lead, or None when a chat model is serving or the worker uses its own."""
         d = harnesses.HARNESSES.get(harness) or {}
-        if not (d.get("kllm_env") or str(model or "").startswith("kllm")):
+        if not (d.get("cllm_env") or str(model or "").startswith("cllm")):
             return None
         try:
             from .. import media
@@ -424,9 +424,9 @@ class Manager:
             return None
         pend = [p for p in (st.get("pending") or {}).values() if chat(p.get("model_key"))]
         if pend:
-            return (f"No kllm chat model is serving yet; {pend[0].get('model_key')} is starting. "
+            return (f"No cllm chat model is serving yet; {pend[0].get('model_key')} is starting. "
                     "This worker answers once it is ready, usually 6 to 30 minutes on a fresh account.")
-        return ("No kllm chat model is serving or starting. Launch one on Fleet, or let autoscale start it on this "
+        return ("No cllm chat model is serving or starting. Launch one on Fleet, or let autoscale start it on this "
                 "worker's first request (6 to 30 minutes).")
 
     async def spawn_worker(self, sid, harness, model, contract, role="worker", resume=None, prompt=None):
@@ -451,10 +451,10 @@ class Manager:
         model = model or d.get("default_model")
         wd = self._workdir(s)
         env = harnesses.worker_env(None, self.relay_base(), sid, wid, self.access()["cli"],
-                                   kllm_env=d.get("kllm_env", False), model=model)
+                                   cllm_env=d.get("cllm_env", False), model=model)
         env = harnesses.permission_env(env, harness, s["permission_mode"])
         # the lead gets every session tool; in a team or a flow each worker gets the peer tools (see who else works,
-        # message them, list models), so agents can coordinate instead of grepping kllm to find each other
+        # message them, list models), so agents can coordinate instead of grepping cllm to find each other
         peers = role == "lead" or s["mode"] in ("team", "playbook", "flow")
         if driver == "acp":
             w = AcpWorker(self, sid, wid, harness, model, wd, env, cmd, role=role,
@@ -462,7 +462,7 @@ class Manager:
         else:
             w = StreamWorker(self, sid, wid, harness, model, wd, env, cmd[0], role=role,
                              mcp_config=self._mcp(sid, wid, "stream", role) if peers else None, resume=resume,
-                             kllm=d.get("kllm_env", False))
+                             cllm=d.get("cllm_env", False))
         self.store.insert("workers", {"id": wid, "session_id": sid, "harness": harness, "model": model, "role": role,
                                       "driver": driver, "contract": contract, "status": "starting",
                                       "acp_session_id": resume, "created_at": time.time()})
@@ -471,7 +471,7 @@ class Manager:
                                        "objective": (contract or {}).get("objective")})
         note = self.pool_note(harness, model)
         if note:
-            self.emit(sid, "message", wid, {"text": f"{wid} waits for a model. {note}", "from": "kllm"})
+            self.emit(sid, "message", wid, {"text": f"{wid} waits for a model. {note}", "from": "cllm"})
         w.send(prompt or self._prompt(s, wid, contract, role))
         return self.store.worker(sid, wid)
 
@@ -524,7 +524,7 @@ class Manager:
         if text:
             self.emit(w.sid, "message", w.wid, {"text": text, "from": w.wid})
         if err:
-            self.emit(w.sid, "message", w.wid, {"text": err, "from": "kllm", "error": True})
+            self.emit(w.sid, "message", w.wid, {"text": err, "from": "cllm", "error": True})
             self.worker_update(w, error=err)
         elif text:
             self.worker_update(w, error=None)          # a good turn clears the last error
@@ -534,7 +534,7 @@ class Manager:
         max_turns = int((s.get("guardrails") or {}).get("max_turns") or 60) if s else 60
         if wrow and wrow["turns"] >= max_turns and not w.stopped:
             self.emit(w.sid, "message", w.wid, {"text": f"{w.wid} reached the {max_turns}-turn limit and stopped.",
-                                                "from": "kllm"})
+                                                "from": "cllm"})
             await w.stop()
             self._set_worker_status(w, "stopped", finished_at=time.time())
         # team: tell the lead when a worker finishes a turn
@@ -554,7 +554,7 @@ class Manager:
             sha, tree, files = await asyncio.to_thread(gitops.checkpoint, wd, sid, n, parent,
                                                        f"{w.wid} turn {wrow.get('turns', 0)}")
         except gitops.GitError as e:
-            self.emit(sid, "message", None, {"text": f"Checkpoint failed: {e}", "from": "kllm", "error": True})
+            self.emit(sid, "message", None, {"text": f"Checkpoint failed: {e}", "from": "cllm", "error": True})
             return
         if not sha:
             return
@@ -573,7 +573,7 @@ class Manager:
             self.emit(sid, "guardrail", w.wid, {"reverted": reverted,
                                                 "why": "never-touch paths" if blocked else "mass delete"})
             if not sha2:
-                await asyncio.to_thread(gitops.git, wd, "update-ref", "-d", f"refs/kllm/checkpoints/{sid}/{n}")
+                await asyncio.to_thread(gitops.git, wd, "update-ref", "-d", f"refs/cllm/checkpoints/{sid}/{n}")
                 return
             sha, files = sha2, files2
         cid = new_id("c")
@@ -658,7 +658,7 @@ class Manager:
         if status == "waiting":
             asyncio.ensure_future(self._close_later(sid, after=1800))
 
-    # ---- flows: a graph of steps across harnesses, run by kllm (no lead needed) ---------------------------------
+    # ---- flows: a graph of steps across harnesses, run by cllm (no lead needed) ---------------------------------
     def validate_flow(self, steps, perm="skip"):
         """-> {"steps": [...]} with ids, deps and status, or AgentError. Each step: {id, title, harness, model,
         objective, after: [ids], may_edit, must_not_touch}. Steps run as soon as everything in `after` is done;
@@ -769,7 +769,7 @@ class Manager:
             return
         st["status"] = "failed" if row.get("error") else "done"
         st["summary"] = (row.get("error") or row.get("last_text") or "")[:3000]
-        self.emit(sid, "message", None, {"text": f"Step \"{st['title']}\" {st['status']} ({wid}).", "from": "kllm"})
+        self.emit(sid, "message", None, {"text": f"Step \"{st['title']}\" {st['status']} ({wid}).", "from": "cllm"})
         w = self.workers.get((sid, wid))
         if w and not w.stopped:
             await w.stop()
@@ -779,7 +779,7 @@ class Manager:
         await self._flow_advance_locked(sid)
 
     def pool_models(self):
-        """[{key, serving, vision}] chat models on the kllm pool, serving ones first."""
+        """[{key, serving, vision}] chat models on the cllm pool, serving ones first."""
         try:
             from .. import media
             reg = common.load_models()
@@ -928,7 +928,7 @@ class Manager:
             return None
         d, driver, cmd = self._validate_harness(row["harness"], s["permission_mode"])
         env = harnesses.worker_env(None, self.relay_base(), sid, wid, self.access()["cli"],
-                                   kllm_env=d.get("kllm_env", False), model=row["model"])
+                                   cllm_env=d.get("cllm_env", False), model=row["model"])
         env = harnesses.permission_env(env, row["harness"], s["permission_mode"])
         wd = self._workdir(s)
         if driver == "acp":
@@ -938,7 +938,7 @@ class Manager:
         else:
             w = StreamWorker(self, sid, wid, row["harness"], row["model"], wd, env, cmd[0], role=row["role"],
                              mcp_config=self._mcp(sid, wid, "stream") if row["role"] == "lead" else None,
-                             resume=row["acp_session_id"], kllm=d.get("kllm_env", False))
+                             resume=row["acp_session_id"], cllm=d.get("cllm_env", False))
         self.workers[(sid, wid)] = w
         return w
 
@@ -1012,7 +1012,7 @@ class Manager:
             if kid["status"] in ACTIVE:
                 await self.stop(kid["id"], why)
         self._finish(sid, "stopped")
-        self.emit(sid, "message", None, {"text": why, "from": "kllm"})
+        self.emit(sid, "message", None, {"text": why, "from": "cllm"})
         return {"status": "stopped"}
 
     async def set_permission(self, sid, mode):
@@ -1078,7 +1078,7 @@ class Manager:
         msg = (message or s["title"]).strip()[:200]
         try:
             if target == "new_branch":
-                br = name or f"kllm/{gitops.slug(s['title'])}"
+                br = name or f"cllm/{gitops.slug(s['title'])}"
                 sha = await asyncio.to_thread(gitops.apply_new_branch, s["worktree_path"], s["base_commit"], br, msg)
                 result = {"target": "new_branch", "branch": br, "commit": sha}
             elif target == "commit":
@@ -1133,7 +1133,7 @@ class Manager:
                 "title": f"{s['title']} (fork of {c['label']})", "guardrails": s.get("guardrails") or {}}
         res = await self.create_session(body, base=c["commit_sha"])
         self.store.update("sessions", {"id": res["id"]}, base_commit=s["base_commit"])
-        self.emit(s["id"], "message", None, {"text": f"Forked from {c['label']} as {res['id']}.", "from": "kllm"})
+        self.emit(s["id"], "message", None, {"text": f"Forked from {c['label']} as {res['id']}.", "from": "cllm"})
         return res
 
     # ---- best of N --------------------------------------------------------------------------------------------------
@@ -1154,7 +1154,7 @@ class Manager:
         if kids and all(k["status"] not in ACTIVE for k in kids):
             self._set_session(parent, "needs_you")
             self.emit(parent, "message", None, {"text": "Every attempt finished: compare them and choose one.",
-                                                "from": "kllm"})
+                                                "from": "cllm"})
 
     async def attempts(self, sid):
         kids = self.store.q("SELECT * FROM sessions WHERE attempt_of = ? ORDER BY attempt_n", (sid,))
@@ -1203,7 +1203,7 @@ class Manager:
             await w.stop()
         if row["status"] not in ("done", "stopped", "moved", "failed"):
             self._set_worker_status(w or SimpleNamespace(sid=sid, wid=wid), "stopped", finished_at=time.time())
-        self.emit(sid, "message", None, {"text": f"You stopped {wid}.", "from": "kllm"})
+        self.emit(sid, "message", None, {"text": f"You stopped {wid}.", "from": "cllm"})
         s = self.store.session(sid)
         if s and s["mode"] == "flow":
             self.store.update("workers", {"session_id": sid, "id": wid}, error="stopped by you")
@@ -1294,7 +1294,7 @@ class Manager:
             res = {"worker": w["id"], "harness": w["harness"], "model": w["model"]}
             note = self.pool_note(w["harness"], w["model"])
             if note:
-                res["note"] = note + " Do not investigate kllm itself; wait with get_session, or start the worker in a harness with its own models."
+                res["note"] = note + " Do not investigate cllm itself; wait with get_session, or start the worker in a harness with its own models."
             return res
         if name == "message_worker":
             res = await self.message(sid, args.get("to"), args.get("text"), args.get("mode") or "next_turn", sender=wid)
@@ -1302,7 +1302,7 @@ class Manager:
             return res
         if name == "list_models":
             return {"models": self.pool_models()[:40],
-                    "how": "spawn_worker(harness='opencode', model='kllm/<key>') runs a worker on one of these."}
+                    "how": "spawn_worker(harness='opencode', model='cllm/<key>') runs a worker on one of these."}
         if name == "stop_worker":
             to = str(args.get("to") or "")
             w = self.workers.get((sid, to))
@@ -1331,11 +1331,11 @@ class Manager:
             return {"ok": True}
         raise AgentError(f"unknown tool {name}", 404)
 
-    # ---- kllm actions and access --------------------------------------------------------------------------------------
-    def kllm_action(self, sid, worker, what, allowed=True, via="cli"):
+    # ---- cllm actions and access --------------------------------------------------------------------------------------
+    def cllm_action(self, sid, worker, what, allowed=True, via="cli"):
         if not self.store.session(sid):
             return
-        self.emit(sid, "kllm_action", worker, {"action": str(what)[:300], "allowed": bool(allowed), "via": via})
+        self.emit(sid, "cllm_action", worker, {"action": str(what)[:300], "allowed": bool(allowed), "via": via})
 
     # ---- export ------------------------------------------------------------------------------------------------------
     def export(self, sid):
@@ -1352,13 +1352,13 @@ class Manager:
         for ev in self.store.events(sid, 0, limit=100000):
             t = time.strftime("%H:%M:%S", time.localtime(ev["at"]))
             d = ev["data"]
-            who = ev["worker"] or d.get("from") or "kllm"
+            who = ev["worker"] or d.get("from") or "cllm"
             if ev["type"] == "message":
                 lines += [f"**{t} {d.get('from') or who}**", "", d.get("text", ""), ""]
             elif ev["type"] == "tool_call":
                 lines.append(f"- {t} {who} ran {d.get('title') or d.get('kind')}")
             elif ev["type"] in ("approval_requested", "approval_resolved", "auto_applied", "guardrail", "checkpoint",
-                                "kllm_action", "peer", "verify"):
+                                "cllm_action", "peer", "verify"):
                 lines.append(f"- {t} {ev['type']}: {json.dumps(d)[:300]}")
         if s.get("summary"):
             lines += ["", "## Summary", "", s["summary"]]

@@ -1,5 +1,5 @@
 import os
-"""End-to-end integration and live benchmark tests for kllm-swarm distributed MoE inference."""
+"""End-to-end integration and live benchmark tests for cllm-swarm distributed MoE inference."""
 
 import asyncio
 import json
@@ -131,9 +131,9 @@ async def test_full_6_node_swarm_ring_end_to_end():
 @pytest.mark.anyio
 async def test_live_gcp_hub_latency_and_routing():
     """Verify live connectivity and low-latency packet routing against the deployed GCP Relay VM."""
-    hub = os.environ.get("KLLM_SWARM_HUB", "").rstrip("/")
+    hub = os.environ.get("CLLM_SWARM_HUB", "").rstrip("/")
     if not hub:
-        pytest.skip("live swarm hub test: set KLLM_SWARM_HUB=http://<your-hub>:8443")
+        pytest.skip("live swarm hub test: set CLLM_SWARM_HUB=http://<your-hub>:8443")
     hub_ping_url = f"{hub}/swarm/ping"
     hub_status_url = f"{hub}/swarm/status"
 
@@ -239,7 +239,7 @@ async def test_full_swarm_neural_ring_with_kv_cache_and_moe():
 
     # Test tokenizer roundtrip
     tok = SwarmTokenizer()
-    sample_text = "kllm distributed MoE cluster"
+    sample_text = "cllm distributed MoE cluster"
     encoded = tok.encode(sample_text)
     decoded = tok.decode(encoded)
     assert decoded == sample_text

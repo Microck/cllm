@@ -1,4 +1,4 @@
-"""kllm uninstall: shows a plan first, needs a yes, never deletes a checkout or the user's own Kaggle files,
+"""cllm uninstall: shows a plan first, needs a yes, never deletes a checkout or the user's own Kaggle files,
 keeps going when one step fails, and removes the package with the tool that installed it."""
 import argparse, pathlib
 
@@ -8,7 +8,7 @@ from gateway import cli, common, uninstall, updates
 
 
 def test_dedicated_root_is_removed_whole(tmp_path):
-    root = tmp_path / "kllm"
+    root = tmp_path / "cllm"
     (root / "state").mkdir(parents=True); (root / "config.yaml").write_text("x", encoding="utf-8")
     assert uninstall.files_to_remove(root) == [root]
 
@@ -23,8 +23,8 @@ def test_a_checkout_root_loses_only_runtime_files(tmp_path):
 def test_users_own_kaggle_folder_is_never_in_the_plan(tmp_path, monkeypatch):
     home = tmp_path / "home"; (home / ".kaggle").mkdir(parents=True)
     (home / ".kaggle" / "kaggle.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(common, "ROOT", tmp_path / "kllm")
-    (tmp_path / "kllm").mkdir()
+    monkeypatch.setattr(common, "ROOT", tmp_path / "cllm")
+    (tmp_path / "cllm").mkdir()
     monkeypatch.setattr(uninstall, "relay_running", lambda: False)
     monkeypatch.setattr(uninstall, "tool_undos", lambda: [])
     monkeypatch.setattr(common, "load_config", lambda: {"accounts": []})
@@ -34,9 +34,9 @@ def test_users_own_kaggle_folder_is_never_in_the_plan(tmp_path, monkeypatch):
 
 
 def test_keep_config_keeps_files_and_credentials(tmp_path, monkeypatch):
-    monkeypatch.setattr(common, "ROOT", tmp_path / "kllm"); (tmp_path / "kllm").mkdir()
+    monkeypatch.setattr(common, "ROOT", tmp_path / "cllm"); (tmp_path / "cllm").mkdir()
     monkeypatch.setattr(uninstall, "relay_running", lambda: True)
-    monkeypatch.setattr(uninstall, "tool_undos", lambda: [("opencode", "models", "opencode: Run on kllm's models")])
+    monkeypatch.setattr(uninstall, "tool_undos", lambda: [("opencode", "models", "opencode: Run on cllm's models")])
     monkeypatch.setattr(uninstall, "credential_files", lambda cfg: [tmp_path / ".kaggle_home2"])
     monkeypatch.setattr(common, "load_config", lambda: {"accounts": [{"name": "kg2"}]})
     monkeypatch.setattr(common, "read_state", lambda: {"backends": [{"account": "kg2"}]})
@@ -60,22 +60,22 @@ def test_package_removed_with_the_installing_tool(monkeypatch, method, first):
 
 
 def test_missing_uv_deletes_the_environment_and_its_launchers(monkeypatch, tmp_path):
-    env = tmp_path / "tools" / "kllm-gateway"; env.mkdir(parents=True)
+    env = tmp_path / "tools" / "cllm-gateway"; env.mkdir(parents=True)
     monkeypatch.setattr(updates, "_install_method", lambda: "uv")
     monkeypatch.setattr(updates, "find_tool", lambda name: None)
     monkeypatch.setattr(updates.sys, "prefix", str(env))
-    monkeypatch.setattr(updates, "launchers", lambda: [tmp_path / "bin" / "kllm"])
+    monkeypatch.setattr(updates, "launchers", lambda: [tmp_path / "bin" / "cllm"])
     rc = uninstall.package_command()
     assert rc["steps"] is None and "not found" in rc["method"]
-    assert rc["paths"] == [env, tmp_path / "bin" / "kllm"]
+    assert rc["paths"] == [env, tmp_path / "bin" / "cllm"]
 
 
 def test_launchers_only_match_this_environment(monkeypatch, tmp_path):
     env = tmp_path / "env"; (env / "bin").mkdir(parents=True)
     bindir = tmp_path / "bin"; bindir.mkdir()
-    ours = bindir / ("kllm.exe" if updates.os.name == "nt" else "kllm")
+    ours = bindir / ("cllm.exe" if updates.os.name == "nt" else "cllm")
     ours.write_bytes(b"#!" + str(env / "bin" / "python").encode() + b"\nimport gateway\n")
-    theirs = bindir / ("claude-kllm.exe" if updates.os.name == "nt" else "claude-kllm")
+    theirs = bindir / ("claude-cllm.exe" if updates.os.name == "nt" else "claude-cllm")
     theirs.write_bytes(b"#!/some/other/python\n")
     monkeypatch.setattr(updates.sys, "prefix", str(env))
     monkeypatch.setattr(updates.sys, "executable", str(env / "bin" / "python"))
@@ -92,17 +92,17 @@ def test_one_failing_step_does_not_stop_the_rest(tmp_path, monkeypatch):
     assert failed == 1 and not victim.exists() and "FAIL" in out[0] and "done" in out[1]
 
 
-def test_windows_finishes_from_cmd_after_kllm_exits(monkeypatch, tmp_path):
+def test_windows_finishes_from_cmd_after_cllm_exits(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(updates.os, "name", "nt")
     monkeypatch.setattr(updates.subprocess, "Popen", lambda *a, **k: calls.append(a[0]))
     monkeypatch.setattr(updates.tempfile if hasattr(updates, "tempfile") else __import__("tempfile"), "gettempdir",
                         lambda: str(tmp_path))
-    updates.run_steps([["uv", "tool", "uninstall", "kllm-gateway"]], [tmp_path / "env"], what="uninstall",
+    updates.run_steps([["uv", "tool", "uninstall", "cllm-gateway"]], [tmp_path / "env"], what="uninstall",
                       log=lambda *a: None)
     assert calls and calls[0][:2] == ["cmd.exe", "/c"]        # cmd.exe lives outside the environment being removed
-    bat = (tmp_path / "kllm-uninstall.cmd").read_text(encoding="utf-8")
-    assert "uv tool uninstall kllm-gateway || goto fail" in bat and "rmdir /s /q" in bat and "timeout /t 3" in bat
+    bat = (tmp_path / "cllm-uninstall.cmd").read_text(encoding="utf-8")
+    assert "uv tool uninstall cllm-gateway || goto fail" in bat and "rmdir /s /q" in bat and "timeout /t 3" in bat
 
 
 def _args(**kw):

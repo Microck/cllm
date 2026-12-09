@@ -1,4 +1,4 @@
-"""Unit and integration tests for kllm-swarm distributed MoE pipeline protocol."""
+"""Unit and integration tests for cllm-swarm distributed MoE pipeline protocol."""
 
 import math
 import uuid
@@ -296,7 +296,7 @@ def test_kernel_template_contains_swarm_support():
 
 
 def test_slice_gguf_partition_plan():
-    from scripts.kllm_slice_gguf import plan_slice, calculate_layer_partition
+    from scripts.cllm_slice_gguf import plan_slice, calculate_layer_partition
     partition = calculate_layer_partition(94, 8)
     assert len(partition) == 8
     assert partition[0] == (0, 12)

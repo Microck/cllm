@@ -1,11 +1,11 @@
-"""`claude-kllm`: run Claude Code against the Kaggle-hosted model via the kllm relay.
+"""`claude-cllm`: run Claude Code against the Kaggle-hosted model via the cllm relay.
 
-Python port of bin/claude-kllm (works on Linux, macOS and Windows). Your normal `claude` is
+Python port of bin/claude-cllm (works on Linux, macOS and Windows). Your normal `claude` is
 untouched: the settings below only apply to this process.
-  usage: claude-kllm [any claude args]      (first run starts the relay itself; the GPU
+  usage: claude-cllm [any claude args]      (first run starts the relay itself; the GPU
       backend then starts on the first request and stops after 25 min idle)
-Env: KLLM_RELAY (default http://127.0.0.1:<relay_port>), KLLM_MODEL, KLLM_CTX, KLLM_MAX_OUTPUT,
-     KLLM_API_KEY (only for a remote relay), LEAN=0 (keep MCP servers / all tools).
+Env: CLLM_RELAY (default http://127.0.0.1:<relay_port>), CLLM_MODEL, CLLM_CTX, CLLM_MAX_OUTPUT,
+     CLLM_API_KEY (only for a remote relay), LEAN=0 (keep MCP servers / all tools).
 """
 import json, os, shutil, subprocess, sys, urllib.request
 
@@ -48,8 +48,8 @@ def pick_model(state, want_env=None):
         # first request): ask for it by name so the window below is the right one
         want = default
     else:
-        want = "kllm"
-    ctx = [b.get("ctx") for b in pool if b.get("ctx") and (want == "kllm" or b.get("model_key") == want)]
+        want = "cllm"
+    ctx = [b.get("ctx") for b in pool if b.get("ctx") and (want == "cllm" or b.get("model_key") == want)]
     if not ctx:
         # not running yet: size for the model that will be started (its registry ctx)
         reg = {m.get("key"): m.get("ctx") for m in state.get("models", [])}
@@ -69,22 +69,22 @@ def pick_model(state, want_env=None):
 def build_env(relay, model, ctx, env=None, auto_compact=None):
     """Environment variables for the claude process."""
     e = dict(os.environ if env is None else env)
-    max_out = e.get("KLLM_MAX_OUTPUT") or str(32768 if ctx >= 65536 else 16384)   # room for effort-mapped thinking (relay) + answer
+    max_out = e.get("CLLM_MAX_OUTPUT") or str(32768 if ctx >= 65536 else 16384)   # room for effort-mapped thinking (relay) + answer
     e.pop("ANTHROPIC_API_KEY", None)
     active_m = model or "qwen3.8-27b"
     e.update({
         "ANTHROPIC_BASE_URL": relay,
-        "ANTHROPIC_AUTH_TOKEN": e.get("KLLM_API_KEY") or "sk-kllm-local",   # local relay: any value
+        "ANTHROPIC_AUTH_TOKEN": e.get("CLLM_API_KEY") or "sk-cllm-local",   # local relay: any value
         "ANTHROPIC_MODEL": active_m,
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "nanbeige4.3-33b-128k",
         "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "nanbeige4.3-33b-128k",
         "ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION": "Nanbeige 4.3 33B 128K Dense Agentic Teacher",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": active_m,
         "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": active_m,
-        "ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "Active KLLM Foundation Model",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "Active CLLM Foundation Model",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": active_m,
         "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": active_m,
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION": "Active KLLM Fast Model",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION": "Active CLLM Fast Model",
         "ANTHROPIC_CUSTOM_MODEL_OPTION": active_m,
         "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": active_m,
         "ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION": active_m,
@@ -119,7 +119,7 @@ def build_env(relay, model, ctx, env=None, auto_compact=None):
 # A 128K backend then fills up (seen: 126K prompt + 4.8K output = 131072), llama-server stops with finish_reason
 # "length", and Claude Code reports it as "response exceeded the 16384 output token maximum".
 # Picker rows without behavesAs are hidden by Claude Code, so the picker is dropped; --model and the
-# ANTHROPIC_DEFAULT_*_MODEL aliases still select kllm models.
+# ANTHROPIC_DEFAULT_*_MODEL aliases still select cllm models.
 
 
 def build_args(model, extra, lean=True):
@@ -168,40 +168,40 @@ def _default_relay():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     cli_model, extra_argv = parse_model_arg(argv)
-    want_model = cli_model or os.environ.get("KLLM_MODEL")
-    relay = (os.environ.get("KLLM_RELAY") or _default_relay()).rstrip("/")
+    want_model = cli_model or os.environ.get("CLLM_MODEL")
+    relay = (os.environ.get("CLLM_RELAY") or _default_relay()).rstrip("/")
     try:
         _get(relay + "/__relay/health")
     except Exception:
         # First use brings the stack up: start the relay here instead of failing.
         # GPU backends then start on demand (autoscale) and stop when idle.
         from . import common
-        print("kllm relay not running — starting it now (`kllm serve` in the background)...",
+        print("cllm relay not running — starting it now (`cllm serve` in the background)...",
               file=sys.stderr)
         if not common.ensure_serve(log=lambda *a: print(*a, file=sys.stderr)):
-            print("kllm relay not running. Start it:  kllm serve   (or: kllm install-service "
+            print("cllm relay not running. Start it:  cllm serve   (or: cllm install-service "
                   "for at-logon start)", file=sys.stderr)
             return 1
     try:
         if '"url"' not in _get(relay + "/__relay/status"):
             print("Note: no Kaggle backend in the pool yet — the first request starts it "
                   "automatically (~8-10 min cold) and it stops after 25 min idle. "
-                  "To pre-warm now: 'kllm up'. Falling back to local if available.", file=sys.stderr)
+                  "To pre-warm now: 'cllm up'. Falling back to local if available.", file=sys.stderr)
     except Exception:
         pass
     try:
         model, ctx = pick_model(json.loads(_get(relay + "/admin/api/state")), want_model)
     except Exception:
-        model, ctx = want_model or "kllm", 32768
-    ctx = int(os.environ.get("KLLM_CTX") or ctx)
+        model, ctx = want_model or "cllm", 32768
+    ctx = int(os.environ.get("CLLM_CTX") or ctx)
     # Auto-compact window (measured in long-session runs): at 50% (65K for the 128K models) Claude Code's own
     # "autocompact is thrashing" guard aborted read-heavy tasks; 110K needs far fewer compactions. 256K models: 150K (a 167K-token compaction took 15 min, too close to Claude Code's patience).
     if "256k" in (model or "").lower():
         auto_compact = 150000 if ctx > 220000 else max(8192, ctx - 20000)
     else:
         auto_compact = 90000 if ctx > 130000 else int(ctx * 0.84)
-    auto_compact = int(os.environ.get("KLLM_AUTO_COMPACT_CTX") or auto_compact)
-    print(f"claude-kllm: model {model}, context {ctx}, auto-compact at {auto_compact}", file=sys.stderr)
+    auto_compact = int(os.environ.get("CLLM_AUTO_COMPACT_CTX") or auto_compact)
+    print(f"claude-cllm: model {model}, context {ctx}, auto-compact at {auto_compact}", file=sys.stderr)
     exe = shutil.which("claude")
     if not exe:
         print("Claude Code ('claude') not found on PATH. Install: https://docs.claude.com/claude-code", file=sys.stderr)

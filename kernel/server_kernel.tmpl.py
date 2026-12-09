@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-kllm Kaggle server kernel (script type). Rendered by the local orchestrator, then
+cllm Kaggle server kernel (script type). Rendered by the local orchestrator, then
 `kaggle kernels push`ed to one account. On Kaggle it:
   1. gets a CUDA llama.cpp build (from an attached dataset cache, else builds for T4/sm_75),
   2. starts llama-server with the chosen model (downloaded via -hf),
@@ -15,7 +15,7 @@ import os, sys, json, time, re, random, subprocess, urllib.request, glob, shutil
 from collections import OrderedDict
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
-CFG = json.loads(r'''__KLLM_CONFIG_JSON__''')
+CFG = json.loads(r'''__CLLM_CONFIG_JSON__''')
 # CFG keys: model_hf, model_quant, model_ctx, model_args(list), api_key, ntfy_server,
 #           ntfy_topic, session_seconds, llamacpp_ref (git ref), port, extra_server_args(list)
 
@@ -24,7 +24,7 @@ RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" (text models) | "
 PORT = CFG.get("port", 8000)          # what the tunnel exposes (keep-alive proxy)
 LLAMA_PORT = PORT + 1                  # the model server itself (llama-server or diffusers), local only
 T0 = time.time()
-# Writable work dir of the provider: Kaggle's output dir, or /content/kllm on a Colab session (the Colab runner
+# Writable work dir of the provider: Kaggle's output dir, or /content/cllm on a Colab session (the Colab runner
 # creates it before it copies this file there).
 WORK = CFG["workdir"]
 
@@ -42,7 +42,7 @@ def _sb_k(label):
     return _hm.new(RV_SECRET.encode("utf-8"), label, _hl.sha256).digest()
 
 def _sb_topics():
-    return ("kllm-" + _sb_k(b"kllm-topic-status").hex()[:40], "kllm-" + _sb_k(b"kllm-topic-control").hex()[:40])
+    return ("cllm-" + _sb_k(b"cllm-topic-status").hex()[:40], "cllm-" + _sb_k(b"cllm-topic-control").hex()[:40])
 
 def _sb_stream(key, nonce, n):
     out, i = bytearray(), 0
@@ -54,8 +54,8 @@ def _sb_stream(key, nonce, n):
 def _sb_seal(obj):
     pt = json.dumps(obj, separators=(",", ":")).encode("utf-8")
     nonce = os.urandom(16)
-    ct = bytes(a ^ b for a, b in zip(pt, _sb_stream(_sb_k(b"kllm-enc"), nonce, len(pt))))
-    tag = _hm.new(_sb_k(b"kllm-mac"), b"v1" + nonce + ct, _hl.sha256).digest()
+    ct = bytes(a ^ b for a, b in zip(pt, _sb_stream(_sb_k(b"cllm-enc"), nonce, len(pt))))
+    tag = _hm.new(_sb_k(b"cllm-mac"), b"v1" + nonce + ct, _hl.sha256).digest()
     return "v1." + _b64.urlsafe_b64encode(nonce + ct + tag).decode("ascii").rstrip("=")
 
 def _sb_unseal(text):
@@ -67,9 +67,9 @@ def _sb_unseal(text):
         if len(raw) < 48:
             return None
         nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
-        if not _hm.compare_digest(tag, _hm.new(_sb_k(b"kllm-mac"), b"v1" + nonce + ct, _hl.sha256).digest()):
+        if not _hm.compare_digest(tag, _hm.new(_sb_k(b"cllm-mac"), b"v1" + nonce + ct, _hl.sha256).digest()):
             return None
-        obj = json.loads(bytes(a ^ b for a, b in zip(ct, _sb_stream(_sb_k(b"kllm-enc"), nonce, len(ct)))).decode("utf-8"))
+        obj = json.loads(bytes(a ^ b for a, b in zip(ct, _sb_stream(_sb_k(b"cllm-enc"), nonce, len(ct)))).decode("utf-8"))
         return obj if isinstance(obj, dict) else None
     except Exception:
         return None
@@ -82,7 +82,7 @@ def _ntfy_publish(payload):
     for _ in range(3):
         try:
             req = urllib.request.Request(f"{NTFY_SERVER}/{status}", data=body, method="POST",
-                                         headers={"User-Agent": "kllm", "Cache": "yes", "Firebase": "no"})
+                                         headers={"User-Agent": "cllm", "Cache": "yes", "Firebase": "no"})
             urllib.request.urlopen(req, timeout=20).read()
             return True
         except urllib.error.HTTPError as e:
@@ -100,7 +100,7 @@ def _ntfy_stop_requested(since_ts):
     _, control = _sb_topics()
     since = max(0, int(since_ts) - 5)
     req = urllib.request.Request(f"{NTFY_SERVER}/{control}/json?poll=1&since={since}",
-                                 headers={"User-Agent": "kllm", "Accept": "application/x-ndjson"})
+                                 headers={"User-Agent": "cllm", "Accept": "application/x-ndjson"})
     raw = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "replace")
     for line in raw.splitlines():
         try:
@@ -117,7 +117,7 @@ def _ntfy_stop_requested(since_ts):
 
 def _gist_req(method, data=None, etag=None):
     headers = {"Authorization": f"token {CFG['gist_token']}",
-               "Accept": "application/vnd.github+json", "User-Agent": "kllm"}
+               "Accept": "application/vnd.github+json", "User-Agent": "cllm"}
     if etag:
         headers["If-None-Match"] = etag      # 304 when unchanged: not counted by GitHub's rate limit
     req = urllib.request.Request(f"https://api.github.com/gists/{CFG['gist_id']}",
@@ -450,7 +450,7 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
             self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data)); self.wfile.flush()
 
     def _handle(self):
-        if self.path.startswith("/__kllm/"):
+        if self.path.startswith("/__cllm/"):
             return _serve_local(self)             # diagnostics served by the proxy itself
         _pstat(requests=1, inflight=1)
         n = int(self.headers.get("content-length") or 0)
@@ -483,7 +483,7 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
                 while not ready.wait(BEAT):
                     # JSON (images/videos): whitespace before the body is valid JSON. SSE: a comment.
                     self._chunk(b" " if jsonish else
-                                f": kllm-kernel: working ({int(time.time() - t0) + HOLD}s)\n\n".encode())
+                                f": cllm-kernel: working ({int(time.time() - t0) + HOLD}s)\n\n".encode())
             if "err" in box:
                 # not the client's failure: RemoteDisconnected is a ConnectionResetError and would
                 # otherwise be swallowed below as "client went away", leaving the client no answer
@@ -528,7 +528,7 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
                                 else _sse_error(self.path, 502, str(e).encode()))
                     self.wfile.write(b"0\r\n\r\n")
                 else:
-                    msg = json.dumps({"error": {"message": f"kllm proxy: {e}"}}).encode()
+                    msg = json.dumps({"error": {"message": f"cllm proxy: {e}"}}).encode()
                     self.send_response(502); self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(msg))); self.end_headers(); self.wfile.write(msg)
             except Exception:
@@ -546,7 +546,7 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
 # (host-RAM OOM kill, VRAM exhaustion, slot starvation) used to leave no evidence. A sampler
 # thread records, every TELEMETRY_INTERVAL s: cgroup memory (+ oom_kill counter), llama-server
 # RSS split (anon vs file-backed), per-GPU VRAM/utilisation, and keep-alive-proxy request
-# counters. Served to the PC on authenticated GET /__kllm/telemetry and /__kllm/log, and appended
+# counters. Served to the PC on authenticated GET /__cllm/telemetry and /__cllm/log, and appended
 # to /kaggle/working/telemetry.jsonl for post-mortem. Disable with "telemetry": false in the kernel config.
 # --------------------------------------------------------------------------
 TELEMETRY_INTERVAL = float(CFG.get("telemetry_interval", 5))
@@ -797,25 +797,25 @@ def start_telemetry():
         threading.Thread(target=_telemetry_loop, daemon=True).start()
 
 def _serve_local(handler):
-    """GET /__kllm/telemetry?since=<ts> | /__kllm/log?n=<lines>&grep=<regex>. Bearer api key required."""
+    """GET /__cllm/telemetry?since=<ts> | /__cllm/log?n=<lines>&grep=<regex>. Bearer api key required."""
     from urllib.parse import urlparse, parse_qs
     u = urlparse(handler.path); q = parse_qs(u.query)
     auth = handler.headers.get("authorization", "")
     if auth != "Bearer " + CFG["api_key"] and handler.headers.get("x-api-key", "") != CFG["api_key"]:
         body, code = b'{"error":"unauthorized"}', 401
-    elif u.path == "/__kllm/telemetry":
+    elif u.path == "/__cllm/telemetry":
         since = float((q.get("since") or ["0"])[0])
         with _TELEM_LOCK:
             rows = [r for r in _TELEM if r["ts"] > since]
         body, code = json.dumps({"samples": rows[-4000:]}).encode(), 200
-    elif u.path == "/__kllm/log":
+    elif u.path == "/__cllm/log":
         n = min(int((q.get("n") or ["200"])[0]), 5000)
         pat = re.compile((q.get("grep") or [""])[0]) if q.get("grep") else None
         lines = (_readf(WORK + "/llama-server.log") or "").splitlines()
         if pat:
             lines = [l for l in lines if pat.search(l)]
         body, code = json.dumps({"lines": lines[-n:], "total": len(lines)}).encode(), 200
-    elif u.path == "/__kllm/chaos":
+    elif u.path == "/__cllm/chaos":
         import signal
         act = (q.get("action") or [""])[0]; pr = TUNNEL.get("proc")
         if pr is None or pr.poll() is not None:
@@ -850,7 +850,7 @@ def start_proxy(listen_port, upstream_port):
 #   GET  /health                   open (like llama-server)
 #   GET  /v1/models                api key
 #   POST /v1/images/generations    api key; OpenAI Images API (+ negative_prompt, steps, guidance_scale, seed)
-#   POST /v1/videos/generations    api key; kllm-specific, returns an mp4 as base64
+#   POST /v1/videos/generations    api key; cllm-specific, returns an mp4 as base64
 # torch is preinstalled on Kaggle and imported lazily; everything else is pip-installed quietly.
 # --------------------------------------------------------------------------
 import base64, hmac, io, random, tempfile, inspect as _inspect, gc
@@ -1196,22 +1196,22 @@ class DiffusersRuntime:
     def _wrap_vae_decode(self, v_mod, tr_mod=None):
         if v_mod is None or not hasattr(v_mod, "decode"):
             return
-        if getattr(v_mod, "_kllm_cleanup_wrapped", False):
+        if getattr(v_mod, "_cllm_cleanup_wrapped", False):
             if tr_mod is not None:
-                if not hasattr(v_mod, "_kllm_extra_targets") or not isinstance(v_mod._kllm_extra_targets, list):
-                    v_mod._kllm_extra_targets = []
-                if tr_mod not in v_mod._kllm_extra_targets:
-                    v_mod._kllm_extra_targets.append(tr_mod)
+                if not hasattr(v_mod, "_cllm_extra_targets") or not isinstance(v_mod._cllm_extra_targets, list):
+                    v_mod._cllm_extra_targets = []
+                if tr_mod not in v_mod._cllm_extra_targets:
+                    v_mod._cllm_extra_targets.append(tr_mod)
             return
         orig_dec = v_mod.decode
         rt_self = self
-        v_mod._kllm_extra_targets = []
+        v_mod._cllm_extra_targets = []
         if tr_mod is not None:
-            v_mod._kllm_extra_targets.append(tr_mod)
+            v_mod._cllm_extra_targets.append(tr_mod)
 
         def _clean_decode(*args, **kwargs):
             rt_self._reclaim_pipeline_memory()
-            for extra in getattr(v_mod, "_kllm_extra_targets", ()):
+            for extra in getattr(v_mod, "_cllm_extra_targets", ()):
                 if extra is not None:
                     if hasattr(extra, "_teacache_reset") and callable(getattr(extra, "_teacache_reset")):
                         try:
@@ -1231,7 +1231,7 @@ class DiffusersRuntime:
                 _clean_cuda()
 
         v_mod.decode = _clean_decode
-        v_mod._kllm_cleanup_wrapped = True
+        v_mod._cllm_cleanup_wrapped = True
 
     # ---- loading -----------------------------------------------------------------------
     def load(self):
@@ -1617,7 +1617,7 @@ class DiffusersRuntime:
                     x = x.strip()
                     if x.startswith("http://") or x.startswith("https://"):
                         import urllib.request
-                        req_img = urllib.request.Request(x, headers={"User-Agent": "kllm/1.0"})
+                        req_img = urllib.request.Request(x, headers={"User-Agent": "cllm/1.0"})
                         with urllib.request.urlopen(req_img, timeout=15) as resp:
                             im = Image.open(io.BytesIO(resp.read()))
                     else:
@@ -1683,7 +1683,7 @@ class DiffusersRuntime:
             vid_in = vid_in.strip()
             if vid_in.startswith("http://") or vid_in.startswith("https://"):
                 import urllib.request
-                req_v = urllib.request.Request(vid_in, headers={"User-Agent": "kllm/1.0"})
+                req_v = urllib.request.Request(vid_in, headers={"User-Agent": "cllm/1.0"})
                 with urllib.request.urlopen(req_v, timeout=30) as resp:
                     raw_bytes = resp.read()
             else:
@@ -2072,7 +2072,7 @@ def _make_diffusers_handler(rt):
                 return
             if path in ("/v1/models", "/models"):
                 return self._send(200, {"object": "list", "data": [
-                    {"id": rt.key, "object": "model", "owned_by": "kllm", "kind": rt.kind, "runtime": "diffusers"}]})
+                    {"id": rt.key, "object": "model", "owned_by": "cllm", "kind": rt.kind, "runtime": "diffusers"}]})
             self._err(404, f"unknown path {path}", "not_found")
 
         def do_POST(self):
@@ -2192,9 +2192,9 @@ def start_comfyui():
     import types
     if CFG.get("hf_token"):
         os.environ["HF_TOKEN"] = CFG["hf_token"]
-    mod = types.ModuleType("kllm_comfy_video")
+    mod = types.ModuleType("cllm_comfy_video")
     exec(compile(base64.b64decode(CFG["_comfy_video_b64"]).decode(), "comfy_video.py", "exec"), mod.__dict__)
-    CFG["_kllm_nodes_src"] = base64.b64decode(CFG.get("_kllm_nodes_b64") or b"").decode()
+    CFG["_cllm_nodes_src"] = base64.b64decode(CFG.get("_cllm_nodes_b64") or b"").decode()
     return mod.start(CFG, LLAMA_PORT, log, ntfy)
 
 
@@ -2246,13 +2246,13 @@ def start_fastvideo():
             "fps": int(o.get("fps", 24)),
         }},
     }
-    # size is "WxH" in kllm; fastvideo uses height/width. Fix ordering:
+    # size is "WxH" in cllm; fastvideo uses height/width. Fix ordering:
     size_raw = str(o.get("size") or "1280x704")
     parts = size_raw.lower().replace("*", "x").split("x")
     if len(parts) == 2:
         cfg["default_request"]["sampling"]["width"] = int(parts[0])
         cfg["default_request"]["sampling"]["height"] = int(parts[1])
-    cfg_path = "/tmp/kllm_fastvideo.yaml"
+    cfg_path = "/tmp/cllm_fastvideo.yaml"
     with open(cfg_path, "w") as f:
         _yaml.safe_dump(cfg, f)
 
@@ -2309,7 +2309,7 @@ def start_fastvideo():
                     return self._send(503, {"status": "error", "error": str(e)})
             if path in ("/v1/models", "/models"):
                 return self._send(200, {"object": "list", "data": [{"id": CFG.get("model_key") or model_id,
-                                                                     "object": "model", "owned_by": "kllm",
+                                                                     "object": "model", "owned_by": "cllm",
                                                                      "kind": "video", "runtime": "fastvideo"}]})
             self._send(404, {"error": {"message": f"unknown path {path}"}})
         def do_POST(self):
@@ -2451,9 +2451,9 @@ def probe_gcp_zone_and_latency(hub_url=None):
 
 
 # --------------------------------------------------------------------------
-# kllm-swarm: Distributed MoE Layer-Execution Engine
+# cllm-swarm: Distributed MoE Layer-Execution Engine
 # --------------------------------------------------------------------------
-SWARM_MAGIC = b"KLLM"
+SWARM_MAGIC = b"CLLM"
 from collections import OrderedDict
 SWARM_HEADER_STRUCT = struct.Struct("!4s16sIIHHHHII20s")
 SWARM_HEADER_SIZE = SWARM_HEADER_STRUCT.size
@@ -2825,7 +2825,7 @@ class SwarmTransformerShard:
             _safe_log(f"Stage {self.stage_idx}: found local index {idx_path}")
         else:
             import tempfile
-            candidates = [WORK + "/weights", os.path.expanduser("~/.cache/kllm/weights"), os.path.join(tempfile.gettempdir(), "kllm_weights")]
+            candidates = [WORK + "/weights", os.path.expanduser("~/.cache/cllm/weights"), os.path.join(tempfile.gettempdir(), "cllm_weights")]
             base_dir = None
             for cand in candidates:
                 try:
@@ -3967,7 +3967,7 @@ def start_swarm(server_bin):
                     "data": [{
                         "id": model_key,
                         "object": "model",
-                        "owned_by": "kllm",
+                        "owned_by": "cllm",
                         "runtime": "swarm",
                         "stages": total_stages,
                         "stage": stage_idx,
@@ -4328,7 +4328,7 @@ def download_draft_model(repo, filename, dst=None):
     url = f"https://huggingface.co/{repo}/resolve/main/{filename}"
     log(f"downloading draft model from {url} to {dst}")
     ntfy("downloading", note=f"fetching draft model {filename}")
-    headers = {"User-Agent": "kllm"}
+    headers = {"User-Agent": "cllm"}
     if CFG.get("hf_token"):
         headers["Authorization"] = f"Bearer {CFG['hf_token']}"
     req = urllib.request.Request(url, headers=headers)
@@ -4420,7 +4420,7 @@ def _gguf_total_bytes():
     if not repo or not want:
         return None
     try:
-        hdr = {"User-Agent": "kllm"}
+        hdr = {"User-Agent": "cllm"}
         if CFG.get("hf_token"):
             hdr["Authorization"] = "Bearer " + CFG["hf_token"]
         req = urllib.request.Request(f"https://huggingface.co/api/models/{repo}/tree/main?recursive=true", headers=hdr)
@@ -4519,7 +4519,7 @@ def start_llama(server_bin):
             "-b", "2048", "-ub", "512",   # larger logical batch = faster prefill of long contexts
             "--threads-http", "4",        # don't let HTTP handling stall token streaming
             "--no-webui",                 # we use Open WebUI locally; skip the bundled UI
-            "--metrics",                  # expose /metrics: prefill/decode token counters (kllm scrapes for live tok/s)
+            "--metrics",                  # expose /metrics: prefill/decode token counters (cllm scrapes for live tok/s)
             ] + list(CFG.get("model_args", [])) + list(CFG.get("extra_server_args", []))
 
     if CFG.get("mmproj_url"):
@@ -4585,7 +4585,7 @@ def start_llama(server_bin):
     return srv
 
 def main():
-    log("kllm kernel start. model:", *filter(None, [CFG["model_hf"], CFG.get("model_quant"),
+    log("cllm kernel start. model:", *filter(None, [CFG["model_hf"], CFG.get("model_quant"),
                                                   f"[{RUNTIME}]" if RUNTIME != "llama.cpp" else None]))
     gpus = gpu_info()
     ntfy("boot", gpu=gpus, model=MODEL_ID, build_only=bool(CFG.get("build_only")))

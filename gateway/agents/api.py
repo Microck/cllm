@@ -1,4 +1,4 @@
-"""HTTP API for kllm Agents: /admin/api/agents/* (BACKEND_SPEC.md, "Which endpoints does the UI call?").
+"""HTTP API for cllm Agents: /admin/api/agents/* (BACKEND_SPEC.md, "Which endpoints does the UI call?").
 
 Local only like the rest of /admin: auth.GatewayKeyMiddleware refuses remote callers and auth.LocalGuardMiddleware
 refuses cross-site browsers and foreign Host headers.
@@ -159,7 +159,7 @@ def make_router(R=None):
     async def export(request: Request, sid: str):
         md = M.export(sid)
         return PlainTextResponse(md, media_type="text/markdown",
-                                 headers={"Content-Disposition": f'attachment; filename="kllm-{sid}.md"'})
+                                 headers={"Content-Disposition": f'attachment; filename="cllm-{sid}.md"'})
 
     @r.post(P + "/sessions/{sid}/delete")
     @guarded
@@ -183,11 +183,11 @@ def make_router(R=None):
                 M.workers.pop(k, None)
         return {"ok": True, "msg": "session deleted with its worktree and checkpoints"}
 
-    @r.post(P + "/sessions/{sid}/kllm_action")
+    @r.post(P + "/sessions/{sid}/cllm_action")
     @guarded
-    async def kllm_action(request: Request, sid: str):
+    async def cllm_action(request: Request, sid: str):
         b = await body(request)
-        M.kllm_action(sid, b.get("worker"), b.get("action") or "", b.get("allowed", True), b.get("via") or "cli")
+        M.cllm_action(sid, b.get("worker"), b.get("action") or "", b.get("allowed", True), b.get("via") or "cli")
         return {"ok": True}
 
     # ---- workers --------------------------------------------------------------------------------------------

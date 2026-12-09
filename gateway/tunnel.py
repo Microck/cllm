@@ -1,7 +1,7 @@
 """Optional public tunnel (cloudflared quick tunnel) so other devices can reach the gateway.
 
-Off by default. Enable with `remote_enabled: true` in config.yaml (then `kllm serve` keeps the
-tunnel up) or run `kllm remote`. cloudflared is found on PATH / `cloudflared_bin`, else
+Off by default. Enable with `remote_enabled: true` in config.yaml (then `cllm serve` keeps the
+tunnel up) or run `cllm remote`. cloudflared is found on PATH / `cloudflared_bin`, else
 downloaded once into <root>/bin from the official GitHub release — only when the tunnel is
 actually requested. The tunnel exposes the relay (or LiteLLM when enabled); everything except
 the model API stays local-only and the model API needs `gateway_api_key` (see gateway/auth.py).
@@ -53,7 +53,7 @@ def ensure_cloudflared(cfg=None, log=print):
     dest.parent.mkdir(parents=True, exist_ok=True)
     log(f"downloading cloudflared ({asset}) -> {dest}")
     tmp = dest.with_suffix(".part")
-    req = urllib.request.Request(RELEASE + asset, headers={"User-Agent": "kllm"})
+    req = urllib.request.Request(RELEASE + asset, headers={"User-Agent": "cllm"})
     with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f)
     if asset.endswith(".tgz"):
@@ -150,7 +150,7 @@ def run_forever(cfg_fn=common.load_config, log=print, stop=None, port=None):
 
 
 class Controller:
-    """Start/stop the tunnel at runtime (`kllm serve` and the panel's toggle share one instance)."""
+    """Start/stop the tunnel at runtime (`cllm serve` and the panel's toggle share one instance)."""
     def __init__(self):
         self._lock = threading.Lock()
         self._stop = None

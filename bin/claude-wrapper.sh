@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 # Claude Code Wrapper for Antigravity IDE
-# Switches between kllm backend and official Claude models based on ~/.config/kllm/claude_mode
+# Switches between cllm backend and official Claude models based on ~/.config/cllm/claude_mode
 
-CONFIG_DIR="${HOME}/.config/kllm"
+CONFIG_DIR="${HOME}/.config/cllm"
 MODE_FILE="${CONFIG_DIR}/claude_mode"
 
 mkdir -p "${CONFIG_DIR}"
 
-MODE="kllm"
+MODE="cllm"
 if [ -f "${MODE_FILE}" ]; then
     MODE=$(cat "${MODE_FILE}" | tr -d '[:space:]')
 fi
 
-if [ "${MODE}" = "kllm" ]; then
+if [ "${MODE}" = "cllm" ]; then
     RELAY_PORT=8080
     RELAY_URL="http://127.0.0.1:${RELAY_PORT}"
 
     # Auto-start relay if not running
     if ! curl -s --max-time 1 "${RELAY_URL}/__relay/health" >/dev/null 2>&1; then
-        if command -v kllm >/dev/null 2>&1; then
-            kllm ensure-serve >/dev/null 2>&1 || true
-        elif [ -n "${KLLM_DIR:-}" ] && [ -d "${KLLM_DIR}" ]; then
-            (cd "${KLLM_DIR}" && python3 -m gateway.cli serve >/dev/null 2>&1 &)
+        if command -v cllm >/dev/null 2>&1; then
+            cllm ensure-serve >/dev/null 2>&1 || true
+        elif [ -n "${CLLM_DIR:-}" ] && [ -d "${CLLM_DIR}" ]; then
+            (cd "${CLLM_DIR}" && python3 -m gateway.cli serve >/dev/null 2>&1 &)
             sleep 1
         fi
     fi
@@ -43,8 +43,8 @@ except Exception:
     print("qwen3.8-27b-vision-abliterated-256k 262144")
 ' 2>/dev/null || echo "qwen3.8-27b-vision-abliterated-256k 262144")
 
-    CTX="${KLLM_CTX:-$AUTO_CTX}"
-    ACTIVE_MODEL="${KLLM_MODEL:-$AUTO_MODEL}"
+    CTX="${CLLM_CTX:-$AUTO_CTX}"
+    ACTIVE_MODEL="${CLLM_MODEL:-$AUTO_MODEL}"
     # thinking shares max_tokens with the answer; the relay maps effort (high/xhigh/max) to a thinking budget inside it
     MAX_OUT=16384
     if [ "$CTX" -ge 65536 ] 2>/dev/null; then
@@ -57,7 +57,7 @@ except Exception:
 
     unset ANTHROPIC_API_KEY
     export ANTHROPIC_BASE_URL="${RELAY_URL}"
-    export ANTHROPIC_AUTH_TOKEN="sk-kllm-local"
+    export ANTHROPIC_AUTH_TOKEN="sk-cllm-local"
     export ANTHROPIC_MODEL="$ACTIVE_MODEL"
 
     export ANTHROPIC_DEFAULT_OPUS_MODEL="$OPUS_MODEL"
@@ -74,17 +74,17 @@ except Exception:
 
     export ANTHROPIC_CUSTOM_MODEL_OPTION="$SONNET_MODEL"
     export ANTHROPIC_CUSTOM_MODEL_OPTION_NAME="$SONNET_MODEL"
-    export ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION="Active KLLM Model"
+    export ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION="Active CLLM Model"
 
     export CLAUDE_CODE_SUBAGENT_MODEL="$ACTIVE_MODEL"
     export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"
     export CLAUDE_CODE_AUTO_MODE_SERVER="0"
-    # Auto-compact window (same rule as gateway/claude_launcher.py and bin/claude-kllm; see docs/long_run_stability_report.md)
+    # Auto-compact window (same rule as gateway/claude_launcher.py and bin/claude-cllm; see docs/long_run_stability_report.md)
 case "${ACTIVE_MODEL}" in
   *256k*) if [ "${CTX}" -gt 220000 ]; then AUTO_COMPACT=150000; else AUTO_COMPACT=$(( CTX - 20000 )); fi ;;
   *)      if [ "${CTX}" -gt 130000 ]; then AUTO_COMPACT=90000; else AUTO_COMPACT=$(( CTX * 84 / 100 )); fi ;;
 esac
-export CLAUDE_CODE_MAX_CONTEXT_TOKENS="${KLLM_AUTO_COMPACT_CTX:-$AUTO_COMPACT}"
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="${CLLM_AUTO_COMPACT_CTX:-$AUTO_COMPACT}"
 # cap one file read (12K tokens) so a single multi-file turn cannot jump past the compaction threshold and the window
 export CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS="${CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS:-12000}"
     export CLAUDE_CODE_MAX_OUTPUT_TOKENS="${MAX_OUT}"
@@ -100,7 +100,7 @@ export CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS="${CLAUDE_CODE_FILE_READ_MAX_OUTP
     MCP_MODE_FILE="${CONFIG_DIR}/mcp_mode"
     MCP_MODE=$(cat "${MCP_MODE_FILE}" 2>/dev/null || echo "on")
     MCP_ARGS=()
-    if [ "${MCP_MODE}" = "off" ] || [ "${KLLM_LEAN_MCP:-0}" = "1" ]; then
+    if [ "${MCP_MODE}" = "off" ] || [ "${CLLM_LEAN_MCP:-0}" = "1" ]; then
         case "${1:-}" in
             mcp|auth|doctor|update|upgrade|install|setup-token|purge|agents|attach|logs|respawn|rm|stop|kill)
                 ;;
@@ -112,8 +112,8 @@ export CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS="${CLAUDE_CODE_FILE_READ_MAX_OUTP
 
     # Replace --permission-mode=auto with bypassPermissions so Claude Code does not
     # attempt to call the LLM auto-mode safety classifier on every single Bash tool call,
-    # which causes "kllm is temporarily unavailable (timed out)" errors with self-hosted models.
-    TARGET_PERM_MODE="${KLLM_PERMISSION_MODE:-bypassPermissions}"
+    # which causes "cllm is temporarily unavailable (timed out)" errors with self-hosted models.
+    TARGET_PERM_MODE="${CLLM_PERMISSION_MODE:-bypassPermissions}"
     FINAL_ARGS=()
     while [ $# -gt 0 ]; do
         case "$1" in

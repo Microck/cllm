@@ -1,11 +1,11 @@
-# Using kllm with Open WebUI
+# Using cllm with Open WebUI
 
-[Open WebUI](https://docs.openwebui.com/) can use `kllm` as an OpenAI-compatible backend.
+[Open WebUI](https://docs.openwebui.com/) can use `cllm` as an OpenAI-compatible backend.
 
-## 1. Start kllm
+## 1. Start cllm
 
 ```bash
-kllm
+cllm
 ```
 
 This starts the local relay on `http://127.0.0.1:8080`.
@@ -32,18 +32,18 @@ docker run -d --network=host -e PORT=3000 \
   ghcr.io/open-webui/open-webui:main
 ```
 
-Host networking lets Open WebUI reach kllm at `127.0.0.1`. Setting `PORT=3000` keeps Open WebUI off port `8080`, which kllm already uses.
+Host networking lets Open WebUI reach cllm at `127.0.0.1`. Setting `PORT=3000` keeps Open WebUI off port `8080`, which cllm already uses.
 
-## 3. Connect Open WebUI to kllm
+## 3. Connect Open WebUI to cllm
 
 1. Open Open WebUI in your browser (`http://localhost:3000`).
 2. Go to **Settings → Connections → OpenAI API**.
 3. Set the base URL and key:
    - **URL (Docker Desktop on Windows or macOS):** `http://host.docker.internal:8080/v1`
    - **URL (Linux with host networking, or Open WebUI running natively):** `http://127.0.0.1:8080/v1`
-   - **API Key:** `sk-kllm-local`
+   - **API Key:** `sk-cllm-local`
 4. Save the connection.
 
 ## 4. Pick the model and chat
 
-Select the `kllm` model in a new chat and send a message. The first request starts the Kaggle GPU notebook if one is not already running.
+Select the `cllm` model in a new chat and send a message. The first request starts the Kaggle GPU notebook if one is not already running.

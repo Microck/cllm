@@ -1,4 +1,4 @@
-"""Static checks for the ComfyUI video runtime (kernel/comfy_video.py + kernel/comfy_kllm_nodes.py).
+"""Static checks for the ComfyUI video runtime (kernel/comfy_video.py + kernel/comfy_cllm_nodes.py).
 
 These run without ComfyUI/torch: they catch the bugs that otherwise only surface as an HTTP 400 from ComfyUI
 on a Kaggle GPU 20 minutes into a run (an unregistered custom node, a dangling node link in a graph).
@@ -15,7 +15,7 @@ KROOT = Path(__file__).resolve().parents[1] / "kernel"
 
 
 def _module():
-    mod = types.ModuleType("kllm_comfy_video_test")
+    mod = types.ModuleType("cllm_comfy_video_test")
     exec(compile((KROOT / "comfy_video.py").read_text(encoding="utf-8"), "comfy_video.py", "exec"), mod.__dict__)
     return mod
 
@@ -35,11 +35,11 @@ def _dangling(g):
     return out
 
 
-def test_every_kllm_node_class_is_registered_and_every_used_node_exists():
-    src = (KROOT / "comfy_kllm_nodes.py").read_text(encoding="utf-8")
-    registered = set(re.findall(r'"(Kllm\w+)":\s*Kllm\w+', src))
-    classes = {n.name for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name.startswith("Kllm")}
-    used = set(re.findall(r'"class_type":\s*"(Kllm\w+)"', (KROOT / "comfy_video.py").read_text(encoding="utf-8")))
+def test_every_cllm_node_class_is_registered_and_every_used_node_exists():
+    src = (KROOT / "comfy_cllm_nodes.py").read_text(encoding="utf-8")
+    registered = set(re.findall(r'"(Cllm\w+)":\s*Cllm\w+', src))
+    classes = {n.name for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name.startswith("Cllm")}
+    used = set(re.findall(r'"class_type":\s*"(Cllm\w+)"', (KROOT / "comfy_video.py").read_text(encoding="utf-8")))
     assert classes <= registered, f"defined but not registered: {classes - registered}"
     assert used <= registered, f"graphs use unregistered nodes: {used - registered}"
 
@@ -107,16 +107,16 @@ def test_mode_switch_resets_ray_workers_and_uses_a_fresh_namespace():
     rt.run_graph = lambda g, timeout=7200: ran.append(g)
     rt.free = lambda: ran.append("free")
     rt.reset_ray()
-    assert ran[0]["kill"]["class_type"] == "RayKillInit" and ran[0]["ri"]["inputs"]["ray_cluster_namespace"] == "kllm0"
+    assert ran[0]["kill"]["class_type"] == "RayKillInit" and ran[0]["ri"]["inputs"]["ray_cluster_namespace"] == "cllm0"
     assert ran[1] == "free" and rt.ray_gen == 1
     g = rt.g_i2v("t", "/tmp/comfy/input/r.png", "p", 480, 832, 1, "best", 1, {})
-    assert g["ri"]["inputs"]["ray_cluster_namespace"] == "kllm1"
+    assert g["ri"]["inputs"]["ray_cluster_namespace"] == "cllm1"
 
 
 def test_optional_skirt_and_hybrid_control_are_wired():
     rt = _runtime(_module(), True)
     g = rt.g_replace("t", "/tmp/r.png", "v.mp4", "p", "man", 480, 832, 1, 1, {"outfit": "long"})
-    assert g["grow"]["inputs"]["mask"] == ["skirt", 0] and g["skirt"]["class_type"] == "KllmSkirtMask"
+    assert g["grow"]["inputs"]["mask"] == ["skirt", 0] and g["skirt"]["class_type"] == "CllmSkirtMask"
     assert not _dangling(g)
     g = rt.g_recreate("t", "/tmp/r.png", "v.mp4", "p", 480, 832, "best", 1, {"target": "man in blue shirt"})
     assert g["vc"]["inputs"]["control_video"] == ["hy", 0] and not _dangling(g)
@@ -164,7 +164,7 @@ def test_staged_replace_splits_preprocessing_from_two_gpu_sampling():
     for windows in (1, 2):
         prep = rt.g_replace_prep("t", "v.mp4", "man", 480, 832, windows, {})
         kinds = {n["class_type"] for n in prep.values()}
-        assert "SAM3_VideoTrack" in kinds and "KllmPoseFromMask" in kinds and not _dangling(prep)
+        assert "SAM3_VideoTrack" in kinds and "CllmPoseFromMask" in kinds and not _dangling(prep)
         assert not kinds & {"RayInitializer", "XFuserKSamplerAdvanced", "KSamplerAdvanced", "CLIPLoader"}
         saved = {n["inputs"]["filename_prefix"] for n in prep.values() if n["class_type"] == "SaveImage"}
         assert saved == {"t_prep/pose/f", "t_prep/face/f", "t_prep/mask/f"}
@@ -211,8 +211,8 @@ def test_raylight_patch_drops_weights_instead_of_offloading(tmp_path):
     out = (d / "ray_worker.py").read_text(encoding="utf-8")
     compile(out, "ray_worker.py", "exec")
     body = out.split("def clear_sampling_vram(self):", 1)[1]
-    assert out.count(rt.RAY_DROP_MARK) == 1 and body.index("KLLM_RAY_DROP") < body.index("unload_all_models")
-    assert body.index('"""', body.index('"""') + 3) < body.index("KLLM_RAY_DROP")      # inserted after the docstring
+    assert out.count(rt.RAY_DROP_MARK) == 1 and body.index("CLLM_RAY_DROP") < body.index("unload_all_models")
+    assert body.index('"""', body.index('"""') + 3) < body.index("CLLM_RAY_DROP")      # inserted after the docstring
     assert rt.patch_raylight(str(tmp_path / "raylight"))                               # idempotent
     assert (d / "ray_worker.py").read_text(encoding="utf-8").count(rt.RAY_DROP_MARK) == 1
 

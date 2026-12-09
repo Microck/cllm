@@ -1,5 +1,5 @@
 // Chat: llama.cpp's own web UI (MIT, vendored under ui/vendor/llama-ui), served by the relay at /chat-ui/ in
-// router mode. It lists kllm's chat models, streams through the relay's normal /v1/chat/completions route and
+// router mode. It lists cllm's chat models, streams through the relay's normal /v1/chat/completions route and
 // keeps its conversations in this browser. The page is kept alive (app.js), so a reply keeps streaming while you
 // use the rest of the panel.
 import { html, render, $ } from "../ui.js";

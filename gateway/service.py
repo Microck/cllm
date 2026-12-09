@@ -1,16 +1,16 @@
-"""`kllm install-service`: run `kllm serve` in the background and at login.
+"""`cllm install-service`: run `cllm serve` in the background and at login.
 
-  Linux   systemd user unit  ~/.config/systemd/user/kllm.service  (one process: relay + supervisor)
-  macOS   launchd agent      ~/Library/LaunchAgents/com.kllm.serve.plist
-  other   prints how to run `kllm serve` manually
+  Linux   systemd user unit  ~/.config/systemd/user/cllm.service  (one process: relay + supervisor)
+  macOS   launchd agent      ~/Library/LaunchAgents/com.cllm.serve.plist
+  other   prints how to run `cllm serve` manually
 The file generators are pure functions (unit-tested); nothing here launches a Kaggle kernel.
 """
 import os, plistlib, shutil, subprocess, sys, pathlib
 from . import common
 
-UNIT_NAME = "kllm.service"
-LAUNCHD_LABEL = "com.kllm.serve"
-LEGACY_UNITS = ("kllm-relay", "kllm-supervisor", "kllm-litellm")
+UNIT_NAME = "cllm.service"
+LAUNCHD_LABEL = "com.cllm.serve"
+LEGACY_UNITS = ("cllm-relay", "cllm-supervisor", "cllm-litellm")
 
 
 def _q(s):
@@ -30,18 +30,18 @@ def _path_env(home):
 
 
 def systemd_unit(root, python=None, pkg_root=None, home=None):
-    """Text of ~/.config/systemd/user/kllm.service. `pkg_root` is only needed (and added to
+    """Text of ~/.config/systemd/user/cllm.service. `pkg_root` is only needed (and added to
     PYTHONPATH) for a source checkout; an installed package imports normally."""
     home = home or pathlib.Path.home()
     lines = [
         "[Unit]",
-        "Description=kllm: Kaggle GPU LLM gateway (relay + supervisor in one process)",
+        "Description=cllm: Kaggle GPU LLM gateway (relay + supervisor in one process)",
         "After=network-online.target",
         "Wants=network-online.target",
         "",
         "[Service]",
         "Type=simple",
-        f"Environment={_q('KLLM_ROOT=' + str(root))}",
+        f"Environment={_q('CLLM_ROOT=' + str(root))}",
         f"Environment={_q('PATH=' + _path_env(home))}",
     ]
     if pkg_root:
@@ -63,7 +63,7 @@ def systemd_unit(root, python=None, pkg_root=None, home=None):
 def launchd_plist(root, python=None, pkg_root=None, home=None):
     """Bytes of the launchd agent plist."""
     home = home or pathlib.Path.home()
-    env = {"KLLM_ROOT": str(root).replace("\\", "/"), "PATH": _path_env(home) + ":/opt/homebrew/bin"}
+    env = {"CLLM_ROOT": str(root).replace("\\", "/"), "PATH": _path_env(home) + ":/opt/homebrew/bin"}
     if pkg_root:
         env["PYTHONPATH"] = str(pkg_root)
     return plistlib.dumps({
@@ -81,34 +81,34 @@ def launchd_plist(root, python=None, pkg_root=None, home=None):
 
 def manual_instructions(root):
     return (f"No service manager support for this platform. Run it in a terminal (or your own "
-            f"autostart mechanism):\n  kllm serve\n  (KLLM_ROOT={root})\n"
-            + ("On Windows: Task Scheduler -> 'At log on' -> program: kllm, arguments: serve.\n"
+            f"autostart mechanism):\n  cllm serve\n  (CLLM_ROOT={root})\n"
+            + ("On Windows: Task Scheduler -> 'At log on' -> program: cllm, arguments: serve.\n"
                if os.name == "nt" else ""))
 
 
 def windows_task_command(root, python=None, pkg_root=None):
-    """Pure: the `schtasks /Create` argv that keeps `kllm serve` running at logon.
+    """Pure: the `schtasks /Create` argv that keeps `cllm serve` running at logon.
 
     The relay itself is tiny (~55 MB); keeping it always on is what makes GPU
     backends fully on-demand: the first request for a model starts it (autoscale),
-    and idle backends stop after `idle_stop_minutes` — no manual `kllm up/down`."""
+    and idle backends stop after `idle_stop_minutes` — no manual `cllm up/down`."""
     root = str(root)
     py = str(python or sys.executable)
     inner = f'"{py}" -m gateway.cli serve'
     if pkg_root:
         inner = f'set PYTHONPATH={pkg_root}&& {inner}'
     # schtasks /TR runs via cmd.exe; the whole inner command is quoted once.
-    tr = f'cmd /d /s /c "cd /d \\"{root}\\" && set KLLM_ROOT={root}&& {inner}"'
-    return ["schtasks", "/Create", "/TN", "kllm serve", "/TR", tr,
+    tr = f'cmd /d /s /c "cd /d \\"{root}\\" && set CLLM_ROOT={root}&& {inner}"'
+    return ["schtasks", "/Create", "/TN", "cllm serve", "/TR", tr,
             "/SC", "ONLOGON", "/RL", "LIMITED", "/F"]
 
 
 def windows_task_xml(root, python=None):
-    """Pure: Task Scheduler XML for a SILENT at-logon `kllm serve`.
+    """Pure: Task Scheduler XML for a SILENT at-logon `cllm serve`.
 
     Unlike the /TR form, this runs with no console window ever (Hidden), starts
     on battery too, and never auto-restarts (the supervisor lock + `ensure_serve`
-    make duplicates impossible anyway). `python -m` needs no PYTHONPATH/KLLM_ROOT
+    make duplicates impossible anyway). `python -m` needs no PYTHONPATH/CLLM_ROOT
     overrides when ROOT is a checkout: cwd is on sys.path and the checkout dir
     is the default root.
     """
@@ -117,7 +117,7 @@ def windows_task_xml(root, python=None):
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>kllm: Kaggle GPU LLM gateway (relay + supervisor in one process). Tiny always-on relay; GPU backends start on first use and stop when idle.</Description>
+    <Description>cllm: Kaggle GPU LLM gateway (relay + supervisor in one process). Tiny always-on relay; GPU backends start on first use and stop when idle.</Description>
   </RegistrationInfo>
   <Principals>
     <Principal id="Author">
@@ -152,7 +152,7 @@ def windows_task_xml(root, python=None):
 
 
 def install_windows_task(root=None, python=None, log=print):
-    """Create (or replace) the at-logon 'kllm serve' task. Returns True on success."""
+    """Create (or replace) the at-logon 'cllm serve' task. Returns True on success."""
     import tempfile
     root = pathlib.Path(root or common.ROOT)
     xml = windows_task_xml(root, python)
@@ -161,7 +161,7 @@ def install_windows_task(root=None, python=None, log=print):
                                          encoding="utf-16") as f:
             f.write(xml)
             xml_path = f.name
-        r = subprocess.run(["schtasks", "/Create", "/TN", "kllm serve",
+        r = subprocess.run(["schtasks", "/Create", "/TN", "cllm serve",
                             "/XML", xml_path, "/F"],
                            capture_output=True, text=True, timeout=60)
     except Exception as e:
@@ -177,9 +177,9 @@ def install_windows_task(root=None, python=None, log=print):
         log("  re-run this command elevated (right-click -> Run as administrator): "
             "python -m gateway.cli install-service")
         return False
-    log("kllm serve will start at logon (Task Scheduler: 'kllm serve', hidden, no window). "
+    log("cllm serve will start at logon (Task Scheduler: 'cllm serve', hidden, no window). "
         "Starting it now...")
-    _run(["schtasks", "/Run", "/TN", "kllm serve"], log)
+    _run(["schtasks", "/Run", "/TN", "cllm serve"], log)
     return True
 
 
@@ -226,12 +226,12 @@ def install(platform=None, dest_dir=None, start=True, uninstall=False, print_onl
         if start and shutil.which("systemctl"):
             legacy = _legacy_active()
             if legacy:
-                log(f"  ! legacy units are active ({', '.join(legacy)}) and would clash with kllm.service "
+                log(f"  ! legacy units are active ({', '.join(legacy)}) and would clash with cllm.service "
                     "(same port). Stop them first:  systemctl --user disable --now "
                     + " ".join(u + ".service" for u in legacy))
             _run(["systemctl", "--user", "daemon-reload"], log)
             if not legacy and _run(["systemctl", "--user", "enable", "--now", UNIT_NAME], log):
-                log("kllm is running (journalctl --user -u kllm -f). To keep it up after logout:  loginctl enable-linger $USER")
+                log("cllm is running (journalctl --user -u cllm -f). To keep it up after logout:  loginctl enable-linger $USER")
             else:
                 log(f"then:  systemctl --user enable --now {UNIT_NAME}")
         return path
@@ -266,8 +266,8 @@ def install_other(root, start=True, uninstall=False, print_only=False, log=print
     root = pathlib.Path(root or common.ROOT)
     pkg_root = None if not common.is_checkout() else common.PKG_ROOT
     if uninstall:
-        _run(["schtasks", "/Delete", "/TN", "kllm serve", "/F"], log)
-        log("removed the 'kllm serve' logon task")
+        _run(["schtasks", "/Delete", "/TN", "cllm serve", "/F"], log)
+        log("removed the 'cllm serve' logon task")
         return None
     cmd = windows_task_command(root, python, pkg_root)
     if print_only:
@@ -276,10 +276,10 @@ def install_other(root, start=True, uninstall=False, print_only=False, log=print
     if start and shutil.which("schtasks"):
         install_windows_task(root=root, python=python, log=log)
     else:
-        log("kllm serve (the tiny always-on relay) is what makes GPU backends start "
-            "on first use and stop when idle — no manual `kllm up/down`.")
+        log("cllm serve (the tiny always-on relay) is what makes GPU backends start "
+            "on first use and stop when idle — no manual `cllm up/down`.")
         log("to run it at every logon, run once (elevated if needed):")
         log("  " + " ".join(f'"{a}"' if " " in a else a for a in cmd))
         if start:
-            log("then start it now with:  kllm serve")
+            log("then start it now with:  cllm serve")
     return None

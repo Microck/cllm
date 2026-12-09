@@ -1,4 +1,4 @@
-"""kllm Agents: sessions driven end to end through a fake ACP harness (a real subprocess), real git worktrees,
+"""cllm Agents: sessions driven end to end through a fake ACP harness (a real subprocess), real git worktrees,
 checkpoints, approvals, guardrails, steering, apply, fork, best of N, schedules and the HTTP API. No Kaggle."""
 import asyncio, json, os, pathlib, subprocess, sys, time
 
@@ -88,20 +88,20 @@ def test_gitops_checkpoint_restore_apply(repo):
     (wt / "new.txt").write_text("new\n", encoding="utf-8")
     sha, tree, files = gitops.checkpoint(wt, "s1", 1, base, "turn 1")
     assert sorted(files) == ["a.txt", "new.txt"]
-    assert "refs/kllm/checkpoints/s1/1" in gitops.git(repo, "for-each-ref")
+    assert "refs/cllm/checkpoints/s1/1" in gitops.git(repo, "for-each-ref")
     (wt / "a.txt").write_text("three\n", encoding="utf-8")
     gitops.restore(wt, base)
     assert (wt / "a.txt").read_text(encoding="utf-8") == "one\n" and not (wt / "new.txt").exists()
     gitops.restore(wt, sha)
     assert (wt / "new.txt").exists()
-    gitops.apply_new_branch(wt, base, "kllm/test", "msg")
-    assert gitops.git(repo, "show", "kllm/test:new.txt") == "new\n"
+    gitops.apply_new_branch(wt, base, "cllm/test", "msg")
+    assert gitops.git(repo, "show", "cllm/test:new.txt") == "new\n"
     with pytest.raises(gitops.GitError):
-        gitops.apply_new_branch(wt, base, "kllm/test", "msg")
+        gitops.apply_new_branch(wt, base, "cllm/test", "msg")
     gitops.apply_commit(repo, wt, base, "apply it")
     assert (repo / "new.txt").read_text(encoding="utf-8") == "new\n" and gitops.git(repo, "status", "--porcelain").strip() == ""
     gitops.drop_refs(repo, "s1")
-    assert "refs/kllm" not in gitops.git(repo, "for-each-ref")
+    assert "refs/cllm" not in gitops.git(repo, "for-each-ref")
 
 
 # ---- sessions -----------------------------------------------------------------------------------------------------
@@ -122,9 +122,9 @@ def test_skip_session_runs_checkpoints_and_applies(mgr, repo):
         assert [f["file"] for f in ch["files"]] == ["b.txt"] and ch["files"][0]["owners"] == ["W1"]
         assert "+hello" in (await mgr.changes(sid, "b.txt"))["diff"]
         assert not (repo / "b.txt").exists()                     # the main checkout is untouched until apply
-        out = await mgr.apply(sid, "new_branch", "kllm/b")
-        assert out["branch"] == "kllm/b"
-        assert gitops.git(repo, "show", "kllm/b:b.txt") == "hello\n"
+        out = await mgr.apply(sid, "new_branch", "cllm/b")
+        assert out["branch"] == "cllm/b"
+        assert gitops.git(repo, "show", "cllm/b:b.txt") == "hello\n"
         assert mgr.store.session(sid)["worktree_path"] is None
         md = mgr.export(sid)
         assert "WRITE:b.txt=hello" in md and "Done: b.txt" in md
@@ -266,7 +266,7 @@ def test_validation_and_limits(mgr, repo, tmp_path):
         with pytest.raises(AgentError, match="unknown harness"):
             await mgr.create_session({"goal": "x", "harness": "nope", "cwd": str(repo)})
         import tempfile
-        plain = tempfile.mkdtemp(prefix="kllm-plain-")            # outside any git checkout
+        plain = tempfile.mkdtemp(prefix="cllm-plain-")            # outside any git checkout
         with pytest.raises(AgentError, match="git repository"):
             await mgr.create_session({"goal": "x", "harness": "fake", "permission_mode": "skip", "cwd": str(plain)})
         mgr.store.set_setting("guardrails", {"worker_limit": 1})
@@ -391,14 +391,14 @@ def test_http_api_end_to_end(repo, tmp_path, monkeypatch):
                 if len(seen) >= 3:
                     break
         assert seen[0]["type"] == "status" and seen[0]["id"] < seen[1]["id"] < seen[2]["id"]
-        # kllm actions are logged; the admin API refuses writes from a read-only agent session
-        assert c.post(api.P + f"/sessions/{sid}/kllm_action", json={"worker": "W1", "action": "kllm status"}).json()["ok"]
+        # cllm actions are logged; the admin API refuses writes from a read-only agent session
+        assert c.post(api.P + f"/sessions/{sid}/cllm_action", json={"worker": "W1", "action": "cllm status"}).json()["ok"]
         c.post(api.P + "/access", json={"api": "read"})
         r = c.post("/admin/api/backends/pin", json={"account": "kg1"},
-                   headers={"X-Kllm-Panel": "1", "X-Kllm-Agent-Session": sid})
+                   headers={"X-Cllm-Panel": "1", "X-Cllm-Agent-Session": sid})
         assert r.status_code == 403 and "Access page" in r.json()["detail"]
-        acts = [e["data"] for e in m.store.events(sid) if e["type"] == "kllm_action"]
-        assert acts[0]["action"] == "kllm status" and acts[-1]["allowed"] is False and acts[-1]["via"] == "api"
+        acts = [e["data"] for e in m.store.events(sid) if e["type"] == "cllm_action"]
+        assert acts[0]["action"] == "cllm status" and acts[-1]["allowed"] is False and acts[-1]["via"] == "api"
         assert c.post(api.P + f"/sessions/{sid}/delete", json={}).json()["ok"]
         assert c.get(api.P + f"/sessions/{sid}").status_code == 404
 
@@ -408,12 +408,12 @@ def test_cli_agent_access(monkeypatch):
     import argparse
     calls = []
     monkeypatch.setattr(cli.urllib.request, "urlopen", lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(OSError()))
-    env = {"KLLM_AGENT_SESSION": "s_1", "KLLM_ACCESS": "read"}
+    env = {"CLLM_AGENT_SESSION": "s_1", "CLLM_ACCESS": "read"}
     assert cli.agent_access_ok(argparse.Namespace(cmd="status"), env)
     assert not cli.agent_access_ok(argparse.Namespace(cmd="down", account=None), env)
     assert cli.agent_access_ok(argparse.Namespace(cmd="account", action="list"), env)
-    assert not cli.agent_access_ok(argparse.Namespace(cmd="status"), dict(env, KLLM_ACCESS="off"))
-    assert cli.agent_access_ok(argparse.Namespace(cmd="down"), dict(env, KLLM_ACCESS="full"))
+    assert not cli.agent_access_ok(argparse.Namespace(cmd="status"), dict(env, CLLM_ACCESS="off"))
+    assert cli.agent_access_ok(argparse.Namespace(cmd="down"), dict(env, CLLM_ACCESS="full"))
     assert cli.agent_access_ok(argparse.Namespace(cmd="down"), {})          # outside a session: no restriction
     assert len(calls) == 5
 
@@ -423,11 +423,11 @@ def test_mcp_lists_agent_tools_only_inside_a_session(monkeypatch):
     srv = mcp_server.MCPServer()
     names = lambda: {t["name"] for t in run(srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
                      ["result"]["tools"]}
-    monkeypatch.delenv("KLLM_AGENT_SESSION", raising=False)
+    monkeypatch.delenv("CLLM_AGENT_SESSION", raising=False)
     assert "post_plan" not in names()
-    monkeypatch.setenv("KLLM_AGENT_SESSION", "s_1")
-    monkeypatch.setenv("KLLM_AGENT_WORKER", "L")
-    monkeypatch.setenv("KLLM_RELAY", "http://127.0.0.1:9")
+    monkeypatch.setenv("CLLM_AGENT_SESSION", "s_1")
+    monkeypatch.setenv("CLLM_AGENT_WORKER", "L")
+    monkeypatch.setenv("CLLM_RELAY", "http://127.0.0.1:9")
     assert {"post_plan", "spawn_worker", "finish_session"} <= names()
     r = run(srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                 "params": {"name": "get_session", "arguments": {}}}))
@@ -453,16 +453,16 @@ def test_harness_crash_is_retried_once_then_reported(mgr, repo, monkeypatch, tmp
     run(go())
 
 
-def test_pool_note_when_a_kllm_worker_has_no_model(mgr, monkeypatch):
-    """A worker on kllm's own models with nothing serving must say so, not sit at 'working' in silence."""
+def test_pool_note_when_a_cllm_worker_has_no_model(mgr, monkeypatch):
+    """A worker on cllm's own models with nothing serving must say so, not sit at 'working' in silence."""
     from gateway.agents import runtime as rt
     reg = {"q": {"key": "q", "kind": "chat"}, "img": {"key": "img", "kind": "image"}}
     monkeypatch.setattr(rt.common, "load_models", lambda: reg)
     monkeypatch.setattr(rt.common, "read_state", lambda: {"backends": [{"model_key": "img"}], "pending": {"kg2": {"model_key": "q"}}})
-    note = mgr.pool_note("opencode", "kllm/kllm")
+    note = mgr.pool_note("opencode", "cllm/cllm")
     assert note and "q is starting" in note
     monkeypatch.setattr(rt.common, "read_state", lambda: {"backends": [{"model_key": "q"}], "pending": {}})
-    assert mgr.pool_note("opencode", "kllm/kllm") is None          # a chat model serves: no note
+    assert mgr.pool_note("opencode", "cllm/cllm") is None          # a chat model serves: no note
     assert mgr.pool_note("agy", None) is None                       # own models: never a note
 
 
@@ -476,7 +476,7 @@ def test_opencode_worker_permissions_follow_the_session():
     assert "OPENCODE_CONFIG_CONTENT" not in harnesses.permission_env({}, "agy", "ask")
 
 
-# ---- flows: a dependency graph of steps across harnesses, run by kllm ---------------------------------------------
+# ---- flows: a dependency graph of steps across harnesses, run by cllm ---------------------------------------------
 def test_flow_validation(mgr):
     ok = mgr.validate_flow([{"id": "a", "objective": "x", "harness": "fake"},
                             {"id": "b", "objective": "y", "harness": "fake", "after": ["a"]}])
@@ -516,7 +516,7 @@ def test_lead_that_goes_quiet_waits_instead_of_finishing(mgr, repo):
         await until(lambda: mgr.store.session(sid)["status"] == "waiting")
         assert mgr.store.session(sid).get("finished_at") is None
         models = await mgr.tool(sid, "L", "list_models", {})
-        assert "kllm/<key>" in models["how"]
+        assert "cllm/<key>" in models["how"]
         await mgr.tool(sid, "L", "finish_session", {"summary": "bye"})
         assert mgr.store.session(sid)["status"] == "done"
     run(go())
@@ -534,20 +534,20 @@ def test_workers_in_a_flow_get_peer_tools_only(mgr, repo):
         assert r["sent_to"] == ["W2"]
         with pytest.raises(AgentError, match="for the lead"):
             await mgr.tool(sid, "W1", "spawn_worker", {"objective": "x", "harness": "fake"})
-        assert mgr.workers[(sid, "W1")].mcp_servers                         # wired to the kllm MCP server
+        assert mgr.workers[(sid, "W1")].mcp_servers                         # wired to the cllm MCP server
         await mgr.stop(sid)
     run(go())
 
 
-def test_claude_on_kllm_gets_a_model_name_claude_code_accepts(monkeypatch):
+def test_claude_on_cllm_gets_a_model_name_claude_code_accepts(monkeypatch):
     from gateway.agents import harnesses as H
-    assert H.kllm_model("kllm/qwen3.8-27b") == "qwen3.8-27b"           # opencode-style name from a moved worker
+    assert H.cllm_model("cllm/qwen3.8-27b") == "qwen3.8-27b"           # opencode-style name from a moved worker
     monkeypatch.setattr(H.common, "read_state", lambda: {"backends": [{"model_key": "qwen3.8-27b"}]})
     monkeypatch.setattr(H.common, "load_models", lambda: {"qwen3.8-27b": {}})
     monkeypatch.setattr(H.common, "load_config", lambda: {"default_model": "other"})
-    assert H.kllm_model("kllm") == "qwen3.8-27b" and H.kllm_model(None) == "qwen3.8-27b"
+    assert H.cllm_model("cllm") == "qwen3.8-27b" and H.cllm_model(None) == "qwen3.8-27b"
     from gateway.agents.workers import StreamWorker
     w = StreamWorker.__new__(StreamWorker)
-    w.claude_bin, w.model, w.kllm, w.started_once, w.claude_session, w.mcp_config = "claude", "kllm", True, False, None, None
+    w.claude_bin, w.model, w.cllm, w.started_once, w.claude_session, w.mcp_config = "claude", "cllm", True, False, None, None
     w.mgr = type("M", (), {"worker_update": lambda *a, **k: None})()
     assert "--model" not in w.command("hi")

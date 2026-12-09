@@ -36,9 +36,9 @@ def test_guard_rules():
                                content_length="2"))[0] == 403                          # cross-site browser
     assert g("POST", "/mcp", H(host="localhost", origin="null", content_type="application/json"))[0] == 403
     assert g("POST", "/admin/api/x", H(host="localhost:8080", origin="http://localhost:8080",
-                                       x_kllm_panel="1", content_length="5")) is None  # the panel itself
+                                       x_cllm_panel="1", content_length="5")) is None  # the panel itself
     assert g("POST", "/admin/api/subagents/x/cancel", H(host="127.0.0.1")) is None     # bodyless, no Origin
-    assert g("GET", "/admin", H(host="kllm.lan"), ["kllm.lan"]) is None
+    assert g("GET", "/admin", H(host="cllm.lan"), ["cllm.lan"]) is None
 
 
 def test_cross_site_post_to_mcp_is_refused(cfgfile):
@@ -195,7 +195,7 @@ def test_media_endpoints(cfgfile):
     assert hit["url"] == f"/admin/api/media/{row['id']}/file"
     assert c.get(hit["url"]).content == PNG
     assert c.get("/admin/api/media?kind=audio").status_code == 400
-    assert c.post(f"/admin/api/media/{row['id']}/delete", json={}, headers={"X-Kllm-Panel": "1"}).json()["ok"]
+    assert c.post(f"/admin/api/media/{row['id']}/delete", json={}, headers={"X-Cllm-Panel": "1"}).json()["ok"]
     assert c.get(hit["url"]).status_code == 404
 
 
@@ -236,7 +236,7 @@ def test_connect_detect_and_setup(tmp_path, monkeypatch):
     assert connect._ours(connect._launcher(tmp_path / ".local" / "bin")) and "Installed" in msg
     msg = connect.setup("opencode")
     cfg = tmp_path / ".config" / "opencode" / "opencode.jsonc"
-    assert cfg.exists() and '"kllm"' in cfg.read_text(encoding="utf-8")
+    assert cfg.exists() and '"cllm"' in cfg.read_text(encoding="utf-8")
     assert "already" in connect.setup("opencode")
     cfg.write_text('{"provider": {"other": {}', encoding="utf-8")                         # a file it cannot parse
     with pytest.raises(connect.SetupError, match="not valid JSON"):
@@ -257,7 +257,7 @@ def test_launch_refuses_accounts_outside_allow_prefixes(monkeypatch):
     try:
         c = TestClient(relay.app, client=LOCAL)
         model = next(iter(relay._registry()))
-        r = c.post("/admin/api/backends/launch", json={"model": model, "account": "lk4"}, headers={"X-Kllm-Panel": "1"})
+        r = c.post("/admin/api/backends/launch", json={"model": model, "account": "lk4"}, headers={"X-Cllm-Panel": "1"})
         assert r.status_code == 403 and "account_allow_prefixes" in r.json()["msg"] and not spawned
         accts = {a["name"]: a["allowed"] for a in c.get("/admin/api/backends").json()["accounts"]}
         assert accts == {"kg1": True, "lk4": False}

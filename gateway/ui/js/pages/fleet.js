@@ -252,7 +252,7 @@ function kernelSheet(account) {
             <div><span>Prefill</span><span><b>${last.prefill_tps != null ? last.prefill_tps.toFixed(1) : "-"}</b> t/s</span></div>
             <div><span>Speed curve, last 120 samples</span><span>${spark(samples.slice(-120).map(q => q.decode_tps || 0), { w: 220, h: 30, label: "decode t/s" })}</span></div></div>` : html`<p class="k-note" style="margin-top:12px">Live speeds appear here once a kernel is pushed by the current template (relaunch/rotate picks them up). Last-answer rates are in Overview.</p>`}
         ${last.cpu_pct == null || !last.disk ? html`<div style="margin-top:14px">${gap("CPU, disk, network and context for this kernel", "the current kernel template (relaunch to get it)")}</div>` : ""}
-        <p class="k-note" style="margin-top:16px">kllm warns you when memory passes 90% of the limit, a GPU passes 85 °C, or the disk passes 90%.</p>`);
+        <p class="k-note" style="margin-top:16px">cllm warns you when memory passes 90% of the limit, a GPU passes 85 °C, or the disk passes 90%.</p>`);
       fresh.note = $("#r-fresh", s.body);
       fresh.paint();
     };
@@ -286,7 +286,7 @@ function confirmStop(s, account) {
 async function moveSession(id, model) {
   const b = ctxRef.shared.backends;
   const targets = b.backends.filter(x => x.model_key === model || x.model_key === undefined);
-  const s = sheet({ title: "Move session", sub: `${id} uses ${model}. kllm replays its last request on the target so the cache is warm.`,
+  const s = sheet({ title: "Move session", sub: `${id} uses ${model}. cllm replays its last request on the target so the cache is warm.`,
     body: targets.length > 1 ? html`<div class="k-form"><label><span>Move to</span><select class="k-select" id="mv-to">${targets.map(t => html`<option value="${t.account}">${t.account} · ${t.sessions || 0} sessions</option>`)}</select></label>
       <label class="k-check"><input type="checkbox" id="mv-cold"> Move cold if warming fails (the next turn re-reads the whole prompt)</label></div>`
       : html`<p class="k-sec">No other kernel serves ${model}. Launch one first.</p>`,
@@ -297,7 +297,7 @@ async function moveSession(id, model) {
 
 // ---- launch sheet -----------------------------------------------------------------------------------------------------
 async function launchSheet(q) {
-  const s = sheet({ title: "Launch a model", sub: "kllm pushes a kernel to Kaggle and adds it to the pool when it is ready.", body: loading(), foot: html``,
+  const s = sheet({ title: "Launch a model", sub: "cllm pushes a kernel to Kaggle and adds it to the pool when it is ready.", body: loading(), foot: html``,
     onClose: () => { if (sheetState === st) { sheetState = null; if (location.hash.startsWith("#launch")) history.replaceState(null, "", "#fleet"); } } });
   const st = { close: () => s.close() };
   sheetState = st;
@@ -315,7 +315,7 @@ async function launchSheet(q) {
       ${free.map(a => html`<option value="${a.name}" ${a.name === q.account ? "selected" : ""}>${a.name} · ${a.left_h} h left</option>`)}</select></label>
     <p class="k-note">${free.length} free accounts can launch (enabled, allowed by account_allow_prefixes, above ${minQuota} h of quota).</p>
     <label class="k-check"><button type="button" class="k-toggle" role="switch" aria-checked="false" id="l-warm" aria-label="Keep warm"></button> Keep warm: autoscale never stops it for being idle</label>
-    <p class="k-note">Sessions last ${sessionH ? sessionH + " h" : "up to 12 h"}; kllm starts a successor before the cap. First launch on an account builds llama.cpp, about 20 min; later ones take 6 to 10 min.</p>
+    <p class="k-note">Sessions last ${sessionH ? sessionH + " h" : "up to 12 h"}; cllm starts a successor before the cap. First launch on an account builds llama.cpp, about 20 min; later ones take 6 to 10 min.</p>
     <div id="l-err"></div></div>`);
   const spec = () => { const x = models.find(y => y.key === $("#l-model", s.body).value); $("#l-spec", s.body).textContent = x ? [x.kind, x.ctx ? Math.round(x.ctx / 1024) + "K context" : "", x.quant, x.vram_gb ? x.vram_gb + " GB" : "", (x.tags || []).slice(0, 2).join(" ")].filter(Boolean).join(" · ") : ""; };
   const label = () => { const a = $("#l-acct", s.body).value; render(s.foot, html`<button class="k-btn k-primary" data-launch>${icon("plus")}Launch on ${a || "the next free account"}</button>`); $("[data-launch]", s.foot).onclick = e => go(e.currentTarget); };

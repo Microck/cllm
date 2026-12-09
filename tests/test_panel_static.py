@@ -60,7 +60,7 @@ def test_panel_is_served_locally():
     try:
         c = TestClient(relay.app, client=("127.0.0.1", 5))
         r = c.get("/admin")
-        assert r.status_code == 200 and "kllm control panel" in r.text and r.headers["cache-control"] == "no-store"
+        assert r.status_code == 200 and "cllm control panel" in r.text and r.headers["cache-control"] == "no-store"
         assert c.get("/chat").status_code == 200
         js = c.get("/admin/ui/js/app.js")
         assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")

@@ -9,7 +9,7 @@ def _get(url, timeout):
         return r.read().decode()
 
 def poll(server, topic, since="all", timeout=30):
-    """Return a list of parsed kllm events (dicts) published to the topic.
+    """Return a list of parsed cllm events (dicts) published to the topic.
     `since` can be 'all', a unix ts, or e.g. '10m'. Only message events with JSON bodies."""
     base = server.rstrip("/")
     url = f"{base}/{topic}/json?poll=1&since={urllib.parse.quote(str(since))}"

@@ -42,7 +42,7 @@ def free_kernel(cfg, record):
     account = record["account"]
     if common.account_provider(account, cfg) == "colab":
         return colab.stop(common.account_config(account, cfg), record)
-    ref = record.get("kernel_ref") or f"{account_user(cfg, account)}/{cfg.get('kernel_slug', 'kllm-server')}"
+    ref = record.get("kernel_ref") or f"{account_user(cfg, account)}/{cfg.get('kernel_slug', 'cllm-server')}"
     rc, out = kaggle.delete_kernel(account, ref)
     return f"delete {'ok' if 'deleted successfully' in out.lower() else out.strip()[:80]}"
 
@@ -77,8 +77,8 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
     # kernels carry the same correlation strings.
     _acct = next((a for a in cfg["accounts"] if a.get("name") == account), {})
     _ov = lambda f, d: _acct.get(f, d)
-    slug = _ov("kernel_slug", cfg.get("kernel_slug", "kllm-server"))
-    title = _ov("kernel_title", "kllm-server")
+    slug = _ov("kernel_slug", cfg.get("kernel_slug", "cllm-server"))
+    title = _ov("kernel_title", "cllm-server")
     ref = f"{user}/{slug}"
     bdir = BUILD_ROOT / account
     if bdir.exists():
@@ -149,10 +149,10 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
         # the ComfyUI video runtime + its custom nodes travel inside the kernel config (Kaggle takes one file)
         # base64: the config is embedded in a raw \'\'\' literal, so source text must not appear verbatim
         kcfg["_comfy_video_b64"] = base64.b64encode((KROOT / "comfy_video.py").read_bytes()).decode()
-        kcfg["_kllm_nodes_b64"] = base64.b64encode((KROOT / "comfy_kllm_nodes.py").read_bytes()).decode()
+        kcfg["_cllm_nodes_b64"] = base64.b64encode((KROOT / "comfy_cllm_nodes.py").read_bytes()).decode()
         kcfg["hf_token"] = _ov("hf_token", cfg.get("hf_token", ""))
     tmpl = (KROOT / "server_kernel.tmpl.py").read_text(encoding="utf-8")
-    code = tmpl.replace("__KLLM_CONFIG_JSON__", json.dumps(kcfg))
+    code = tmpl.replace("__CLLM_CONFIG_JSON__", json.dumps(kcfg))
     (bdir / "server_kernel.py").write_text(code, encoding="utf-8")
     if provider != "kaggle":
         return bdir, None                   # the provider names the run itself (Colab: its session)
@@ -161,8 +161,8 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
     ds = ", ".join(json.dumps(d) for d in (dataset_sources or []))
     meta = (meta.replace("__USER__", user).replace("__SLUG__", slug)
                 .replace("__DATASET_SOURCES__", ds))
-    if title != "kllm-server":
-        meta = meta.replace('"title": "kllm-server"', f'"title": "{title}"')
+    if title != "cllm-server":
+        meta = meta.replace('"title": "cllm-server"', f'"title": "{title}"')
     (bdir / "kernel-metadata.json").write_text(meta, encoding="utf-8")
     return bdir, ref
 
@@ -209,7 +209,7 @@ def launch_swarm_cluster(model_key=None, session_seconds=None, wait=True, log=pr
             time.sleep(min_gap)
 
     if not wait:
-        log(f"Swarm cluster launched async across {chosen}; track via `kllm status`.")
+        log(f"Swarm cluster launched async across {chosen}; track via `cllm status`.")
         return pending_list
 
     deadline = time.time() + 2700
@@ -244,7 +244,7 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
     reserved = False
     if account is None:
         # Pick AND reserve atomically, never an account that already runs a backend or has a launch pending: pushing to
-        # it replaces that kernel (a live backend and its sessions die). Concurrent `kllm up` calls also raced onto the
+        # it replaces that kernel (a live backend and its sessions die). Concurrent `cllm up` calls also raced onto the
         # same account and overwrote each other's push (seen 2026-11-07: two launches -> kg9 v1, v2).
         with common.mutate_state() as s:
             busy = {b.get("account") for b in s.get("backends", [])} | set((s.get("pending") or {}).keys())
@@ -263,7 +263,7 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
             return None
         idx = next((i for i, a in enumerate(cfg["accounts"]) if a["name"] == account), -1)
 
-    api_key = "kllm-" + secrets.token_hex(16)
+    api_key = "cllm-" + secrets.token_hex(16)
     # Attach model dataset if specified (e.g. pre-split GGUF or quantized safetensors)
     ds_sources = []
     if model.get("dataset"):
@@ -302,7 +302,7 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
     if not ok:
         quota_msg = "weekly GPU quota" in msg
         if quota_msg:
-            # Kaggle's own count beats kllm's estimate — suppress this account until the weekly reset
+            # Kaggle's own count beats cllm's estimate — suppress this account until the weekly reset
             until = common.mark_quota_exhausted(account)
             log(f"[{account}] Kaggle reports the weekly GPU quota is used up; "
                 f"suppressing this account until {time.strftime('%Y-%m-%d %H:%M', time.localtime(until))}")
@@ -333,7 +333,7 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
     common.update_state(last_account_index=idx)
 
     if not wait:
-        log(f"[{account}] launched async; use `kllm watch` or `kllm status` to track.")
+        log(f"[{account}] launched async; use `cllm watch` or `cllm status` to track.")
         return pending
 
     return await_ready(cfg, pending, log=log)
@@ -360,7 +360,7 @@ def await_ready(cfg, pending, log=print, overall_timeout=2700):
                     return b
             return True
         time.sleep(10)
-    log(f"[{account}] timed out waiting for ready. Check `kllm kstatus {account}`.")
+    log(f"[{account}] timed out waiting for ready. Check `cllm kstatus {account}`.")
     return None
 
 def try_promote_pending(cfg, pending, log=print, events=None):
@@ -486,9 +486,9 @@ def build_cache(account=None, log=print, model_key=None):
     if not binp:
         log(f"[{account}] could not find llama-server in fetched output"); return None
 
-    slug = f"kllm-{model['key']}-bin" if model_key else "kllm-llamacpp-t4"
+    slug = f"cllm-{model['key']}-bin" if model_key else "cllm-llamacpp-t4"
     ds_id = f"{user}/{slug}"
-    meta = {"title": f"kllm llama.cpp CUDA ({model['key']})" if model_key else "kllm llama.cpp CUDA (T4/sm_75)",
+    meta = {"title": f"cllm llama.cpp CUDA ({model['key']})" if model_key else "cllm llama.cpp CUDA (T4/sm_75)",
             "id": ds_id, "licenses": [{"name": "other"}]}
     (dsdir / "dataset-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     # private by default (no --public); create first time, else version

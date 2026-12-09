@@ -1,4 +1,4 @@
-// Connect: point every harness and app at kllm. GET /admin/api/connect (tools and their options), GET /admin/api/state
+// Connect: point every harness and app at cllm. GET /admin/api/connect (tools and their options), GET /admin/api/state
 // (endpoints), GET /admin/api/config/key, POST /admin/api/connect/{tool}/setup|undo {what: "models"|"mcp"}.
 import { get, post } from "../api.js";
 import { html, render, $, $$, icon, copy, act, errorBox, loading } from "../ui.js";
@@ -7,7 +7,7 @@ const STATE = { on: ["Connected", "k-ok"], off: ["Not set up", ""], missing: ["N
 
 export async function mount(el) {
   render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">Connect</span><h1 class="k-head" id="cn-head">${""}</h1>
-    <p class="k-lede">Two ways to connect a tool. <b>Models</b> runs it on your Kaggle pool through the relay. <b>Tools over MCP</b> lets it start and steer kllm agents. Every change keeps a backup, and Undo puts the file back.</p>
+    <p class="k-lede">Two ways to connect a tool. <b>Models</b> runs it on your Kaggle pool through the relay. <b>Tools over MCP</b> lets it start and steer cllm agents. Every change keeps a backup, and Undo puts the file back.</p>
     <div id="cn-list" style="margin-top:34px">${loading()}</div></div>`);
   let open = null;
   const load = async () => {
@@ -15,20 +15,20 @@ export async function mount(el) {
     if (!t.ok || !s.ok) { render($("#cn-list", el), errorBox(t.error || s.error)); return; }
     const ep = s.data.endpoints, base = ep.openai_base, key = (k.ok && k.data.key) || s.data.api_key, remote = s.data.remote_url;
     const tools = t.data.tools, on = tools.filter(x => x.options.some(o => o.state === "on")).length;
-    render($("#cn-head", el), html`${on ? `${on} ${on === 1 ? "tool uses" : "tools use"} kllm.` : "Connect a tool."}<br><span>${base}</span>`);
+    render($("#cn-head", el), html`${on ? `${on} ${on === 1 ? "tool uses" : "tools use"} cllm.` : "Connect a tool."}<br><span>${base}</span>`);
     const row = (label, val) => html`<div class="k-copy"><code>${val}</code><button class="k-btn k-xs" data-copy="${val}">Copy</button></div>${label ? html`<p class="k-note">${label}</p>` : ""}`;
     const steps = {
-      "claude-code": html`<ol class="k-num-steps"><li>Run Claude Code on the pool with the launcher. It picks the running model and its context size.${row("", "claude-kllm")}</li>
+      "claude-code": html`<ol class="k-num-steps"><li>Run Claude Code on the pool with the launcher. It picks the running model and its context size.${row("", "claude-cllm")}</li>
         <li>Or set these yourself before running <code>claude</code>.${row("", `ANTHROPIC_BASE_URL=${s.data.relay_base} ANTHROPIC_AUTH_TOKEN=${key}`)}</li></ol>`,
-      opencode: html`<ol class="k-num-steps"><li>Start opencode on the pool.${row("", "opencode -m kllm/kllm")}</li></ol>`,
-      codex: html`<ol class="k-num-steps"><li>After setup, start Codex with the kllm profile.${row("", "codex --profile kllm")}</li><li>Or point it at the relay for one run.${row("", `OPENAI_BASE_URL=${base} OPENAI_API_KEY=${key}`)}</li></ol>`,
-      agy: html`<ol class="k-num-steps"><li>Restart Antigravity after setup. Its agent can then call <code>spawn_harness_subagent</code> to start kllm workers.</li></ol>`,
+      opencode: html`<ol class="k-num-steps"><li>Start opencode on the pool.${row("", "opencode -m cllm/cllm")}</li></ol>`,
+      codex: html`<ol class="k-num-steps"><li>After setup, start Codex with the cllm profile.${row("", "codex --profile cllm")}</li><li>Or point it at the relay for one run.${row("", `OPENAI_BASE_URL=${base} OPENAI_API_KEY=${key}`)}</li></ol>`,
+      agy: html`<ol class="k-num-steps"><li>Restart Antigravity after setup. Its agent can then call <code>spawn_harness_subagent</code> to start cllm workers.</li></ol>`,
       gemini: html`<ol class="k-num-steps"><li>Restart Gemini CLI after setup, then check with <code>/mcp</code>.</li></ol>`,
       cursor: html`<ol class="k-num-steps"><li>Models: Settings, Models, override the OpenAI base URL.${row("", base)}</li><li>API key${row("", key)}</li></ol>`,
       openai: html`<ol class="k-num-steps"><li>Base URL${row("", base)}</li><li>API key${row("From this machine any key works. Other devices need this one.", key)}</li>
         <li>On your network${row("Reachable from other devices only when the relay listens on that address.", ep.openai_base_lan)}</li></ol>`,
       code: html`<ol class="k-num-steps"><li>Python${row("", `from openai import OpenAI; client = OpenAI(base_url="${base}", api_key="${key}")`)}</li>
-        <li>JavaScript${row("", `new OpenAI({ baseURL: "${base}", apiKey: "${key}" })`)}</li><li>Use the model name <code>kllm</code> for whatever is running, or a model key.</li></ol>`,
+        <li>JavaScript${row("", `new OpenAI({ baseURL: "${base}", apiKey: "${key}" })`)}</li><li>Use the model name <code>cllm</code> for whatever is running, or a model key.</li></ol>`,
       phone: remote ? html`<ol class="k-num-steps"><li>Use the tunnel address with your gateway key.${row("", remote.replace(/\/$/, "") + "/v1")}</li><li>Key${row("", key)}</li></ol>`
         : html`<ol class="k-num-steps"><li>Turn on the remote tunnel in Settings, Keys and tunnel. Set a gateway key first: remote callers without one are refused.</li><li><a href="#settings/keys">Open Settings</a></li></ol>`,
     };

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kllm_slice_gguf: Offline & Remote GGUF Layer Slicer for Distributed MoE Pipelines.
+"""cllm_slice_gguf: Offline & Remote GGUF Layer Slicer for Distributed MoE Pipelines.
 
 Partitions massive GGUF models (e.g. Qwen3-235B, DeepSeek-V3 671B) into N self-contained
 layer shards along transformer layer boundaries. Supports streaming remote GGUF weights
@@ -71,7 +71,7 @@ class FileByteSource(ByteSource):
 class HttpByteSource(ByteSource):
     def __init__(self, url: str, headers: Optional[Dict[str, str]] = None):
         self.url = url
-        self.headers = headers or {"User-Agent": "kllm-slicer/1.0"}
+        self.headers = headers or {"User-Agent": "cllm-slicer/1.0"}
         req = urllib.request.Request(self.url, headers=self.headers, method="HEAD")
         with urllib.request.urlopen(req, timeout=30) as resp:
             self._size = int(resp.headers.get("Content-Length", 0))
@@ -304,10 +304,10 @@ def export_stage_shard(
     # Basic metadata
     meta_kvs = {
         "general.architecture": metadata.get("general.architecture", "qwen2moe"),
-        "kllm.stage_idx": stage_idx,
-        "kllm.total_stages": total_stages,
-        "kllm.layer_start": layer_start,
-        "kllm.layer_end": layer_end,
+        "cllm.stage_idx": stage_idx,
+        "cllm.total_stages": total_stages,
+        "cllm.layer_start": layer_start,
+        "cllm.layer_end": layer_end,
     }
     hdr_stream.write(struct.pack("<Q", len(meta_kvs)))
     for k, v in meta_kvs.items():
@@ -367,7 +367,7 @@ def export_stage_shard(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="kllm GGUF Layer Slicer")
+    parser = argparse.ArgumentParser(description="cllm GGUF Layer Slicer")
     parser.add_argument("--model", default="qwen3-235b-swarm", help="Target model key")
     parser.add_argument("--stages", type=int, default=8, help="Number of stages (default 8)")
     parser.add_argument("--plan", action="store_true", help="Print shard partition plan")

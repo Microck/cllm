@@ -1,17 +1,17 @@
-"""`kllm init`: create config.yaml (from config.example.yaml), the runtime provider and accounts, the rendezvous
+"""`cllm init`: create config.yaml (from config.example.yaml), the runtime provider and accounts, the rendezvous
 secret (optional gist) and a gateway key, and check prerequisites. Never launches a GPU session (no quota is used)."""
 import getpass, importlib.util, json, re, secrets, shutil, sys, pathlib, urllib.request, urllib.error
 from . import common, rendezvous
 
 GIST_HELP = ("Create a token at https://github.com/settings/tokens/new (classic) with ONLY the "
-             "'gist' scope, then:  kllm init --github-token <token>   (the private gist is created for you).\n"
+             "'gist' scope, then:  cllm init --github-token <token>   (the private gist is created for you).\n"
              "Or by hand:  gh gist create --secret <file>  and put its id in config.yaml (gist_id).")
 
 
 # ---- prerequisites ---------------------------------------------------------------------
 def _reachable(url, timeout=5):
     try:
-        urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "kllm"}),
+        urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "cllm"}),
                                timeout=timeout)
         return True
     except urllib.error.HTTPError:
@@ -36,7 +36,7 @@ def prerequisites(network=True, provider="colab"):
         pass
     have = bool(importlib.util.find_spec("kaggle")) or bool(cmd and len(cmd) == 1)
     out.append(("kaggle CLI", have, " ".join(cmd[:1]) if have and cmd else "not found",
-                "pip install kaggle   (or: pipx install kllm-gateway / uv tool install kllm-gateway, which pulls it in)",
+                "pip install kaggle   (or: pipx install cllm-gateway / uv tool install cllm-gateway, which pulls it in)",
                 provider == "kaggle"))
     colab_cli = shutil.which("colab")
     out.append(("colab CLI", bool(colab_cli),
@@ -49,7 +49,7 @@ def prerequisites(network=True, provider="colab"):
         out.append(("network: kaggle.com", _reachable("https://www.kaggle.com"), "", "check your connection/proxy",
                     provider == "kaggle"))
     out.append(("claude (optional)", bool(shutil.which("claude")), shutil.which("claude") or "not installed",
-                "only needed for claude-kllm", False))
+                "only needed for claude-cllm", False))
     return out
 
 
@@ -86,8 +86,8 @@ def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=No
         txt, n = re.subn(r"^accounts:\n(?:[ \t]+.*\n|[ \t]*\n)*?(?=^\S|\Z)", lambda m: block + "\n", txt, count=1, flags=re.M)
         if not n:
             txt += "\n" + block
-    # the example's default kaggle_bin points at one person's venv: let kllm auto-detect it
-    txt = re.sub(r"^kaggle_bin:.*$", "# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to kllm / on PATH",
+    # the example's default kaggle_bin points at one person's venv: let cllm auto-detect it
+    txt = re.sub(r"^kaggle_bin:.*$", "# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to cllm / on PATH",
                  txt, flags=re.M)
     for k, v in (("gist_id", gist_id), ("gist_user", gist_user), ("gist_token", gist_token),
                  ("gateway_api_key", api_key), ("rendezvous_secret", rendezvous_secret),
@@ -137,20 +137,20 @@ def token_user(token_file=None, token=None, timeout=60):
     for k in ("KAGGLE_USERNAME", "KAGGLE_KEY", "KAGGLE_CONFIG_DIR"):
         env.pop(k, None)
     code = ("from kaggle.api.kaggle_api_extended import KaggleApi as K\n"
-            "a = K(); a.authenticate(); print('KLLM_USER=' + str(a.config_values.get('username') or ''))")
+            "a = K(); a.authenticate(); print('CLLM_USER=' + str(a.config_values.get('username') or ''))")
     try:
         r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
     except Exception:
         return None
-    m = re.search(r"KLLM_USER=(\S+)", r.stdout or "")
+    m = re.search(r"CLLM_USER=(\S+)", r.stdout or "")
     return m.group(1) if m else None
 
 
 def detect_account(root=None, log=print):
     """The Kaggle credentials already on this machine, as an account dict, or None. In order:
     $KAGGLE_CONFIG_DIR/kaggle.json, ~/.kaggle/kaggle.json, $KAGGLE_USERNAME+$KAGGLE_KEY,
-    ~/.kaggle/access_token, $KAGGLE_API_TOKEN. Env-only credentials are copied into kllm's own config dir
+    ~/.kaggle/access_token, $KAGGLE_API_TOKEN. Env-only credentials are copied into cllm's own config dir
     (mode 600) so the relay service, which does not see your shell's environment, can use them."""
     import os
     root = pathlib.Path(root or common.ROOT)
@@ -221,8 +221,8 @@ def migrate_local_fallback(cfg_path):
 
 
 def ensure_config(root=None, log=print, allow_empty=False):
-    """Create config.yaml without questions when it is missing (first `kllm` command) from the Kaggle credentials
-    already on this machine (`kllm init` is where the runtime is chosen), and fill in
+    """Create config.yaml without questions when it is missing (first `cllm` command) from the Kaggle credentials
+    already on this machine (`cllm init` is where the runtime is chosen), and fill in
     rendezvous_secret when an older config lacks it. Returns True when a usable config exists.
     With no Kaggle credentials on this machine: allow_empty=True writes a starter config with no accounts
     (the panel's welcome page adds one); otherwise it explains the one step and returns False."""
@@ -238,22 +238,22 @@ def ensure_config(root=None, log=print, allow_empty=False):
         if not rendezvous._real(cfg.get("rendezvous_secret")):
             txt = _set(cfg_path.read_text(encoding="utf-8"), "rendezvous_secret", sealbox.new_secret())
             cfg_path.write_text(txt, encoding="utf-8")
-            log("kllm: generated rendezvous_secret in config.yaml")
+            log("cllm: generated rendezvous_secret in config.yaml")
         if migrate_local_fallback(cfg_path):
-            log("kllm: turned off local_fallback in config.yaml (0.3.0/0.3.1 enabled it by default for a server "
+            log("cllm: turned off local_fallback in config.yaml (0.3.0/0.3.1 enabled it by default for a server "
                 "most installs do not have)")
         return True
     acct = detect_account(root, log=log)
     if not acct:
         if allow_empty:
             run_init(root=root, accounts=[], network=False, log=lambda *a: None, allow_empty=True, provider="kaggle")
-            log(f"kllm: first run: wrote {cfg_path} (no Kaggle account yet: add one on the setup page)")
+            log(f"cllm: first run: wrote {cfg_path} (no Kaggle account yet: add one on the setup page)")
             return True
         log(NO_KAGGLE_HELP)
         return False
-    log(f"kllm: first run: using Kaggle account {acct['user']} ({acct.get('kaggle_json') or acct.get('access_token')})")
+    log(f"cllm: first run: using Kaggle account {acct['user']} ({acct.get('kaggle_json') or acct.get('access_token')})")
     run_init(root=root, accounts=[acct], network=False, log=lambda *a: None, provider="kaggle")
-    log(f"kllm: wrote {cfg_path}")
+    log(f"cllm: wrote {cfg_path}")
     return True
 
 
@@ -327,7 +327,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
     if interactive:
         log("\n== Kaggle accounts ==\nCredentials: kaggle.com -> Settings -> API -> Create New Token.\n"
             "Follow Kaggle's terms (one account per person); add more only for accounts you may use."
-            + ("\nOptional with Colab: kllm only uses them after you switch the runtime to Kaggle in Settings." if provider == "colab" else ""))
+            + ("\nOptional with Colab: cllm only uses them after you switch the runtime to Kaggle in Settings." if provider == "colab" else ""))
         while True:
             p = ask(f"Path to kaggle.json for account {len(accts) + 1} (blank = done): ").strip()
             if not p:
@@ -369,7 +369,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
             secret_existing = old.get("rendezvous_secret") if rendezvous._real(old.get("rendezvous_secret")) else None
         except Exception:
             pass
-    api_key = api_key or key_existing or "sk-kllm-" + secrets.token_urlsafe(24)
+    api_key = api_key or key_existing or "sk-cllm-" + secrets.token_urlsafe(24)
     from . import sealbox
     rv_secret = secret_existing or sealbox.new_secret()      # kept across --force so running kernels still match
 
@@ -388,6 +388,6 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
         if src.exists() and src != root / "models.yaml":
             shutil.copyfile(src, root / "models.yaml")
     log(f"\nwrote {cfg_path}  ({len(accts)} account(s), gateway_api_key set)")
-    log("next:  kllm install-service   (or: kllm serve)   then   kllm up   and   kllm doctor")
+    log("next:  cllm install-service   (or: cllm serve)   then   cllm up   and   cllm doctor")
     return {"config": str(cfg_path), "provider": provider, "accounts": [a["name"] for a in accts], "gist_id": gist_id,
             "gateway_api_key": api_key, "prereq_failures": bad}

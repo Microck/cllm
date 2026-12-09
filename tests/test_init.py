@@ -1,4 +1,4 @@
-"""kllm init: config.yaml from config.example.yaml, accounts, gist via API, gateway key."""
+"""cllm init: config.yaml from config.example.yaml, accounts, gist via API, gateway key."""
 import json, os, stat
 import pytest, yaml
 from gateway import cli, common, setup, auth

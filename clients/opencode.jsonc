@@ -1,25 +1,25 @@
-// kllm provider for opencode. Merge this into ~/.config/opencode/opencode.jsonc
-// (under "provider"). Points opencode straight at the kllm relay's OpenAI-compatible API
+// cllm provider for opencode. Merge this into ~/.config/opencode/opencode.jsonc
+// (under "provider"). Points opencode straight at the cllm relay's OpenAI-compatible API
 // (no LiteLLM needed). From this machine no key is required; the apiKey below is only a
 // placeholder. For another device use that device's URL and your gateway_api_key from config.yaml.
 //
-// "kllm" = whatever the pool is serving. Specific models below allow OpenCode to request
+// "cllm" = whatever the pool is serving. Specific models below allow OpenCode to request
 // individual models explicitly with full context limits, reasoning, and multimodal capabilities.
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "kllm": {
+    "cllm": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "kllm (Kaggle GPU)",
+      "name": "cllm (Kaggle GPU)",
       "options": {
         "baseURL": "http://127.0.0.1:8080/v1", // the relay; (4000 only if you enabled the optional LiteLLM)
-        "apiKey": "sk-kllm-local",
+        "apiKey": "sk-cllm-local",
         "timeout": 1800000 // a cold start (model not running yet) can take ~10 min
       },
       "models": {
         // Dynamic alias routed to whatever active model is running on the pool
-        "kllm": {
-          "name": "kllm (default / active model)",
+        "cllm": {
+          "name": "cllm (default / active model)",
           "tool_call": true,
           "reasoning": true,
           "limit": { "context": 262144, "output": 32768 }

@@ -11,13 +11,13 @@ def parse_unit(text):
 
 
 def test_systemd_unit_runs_one_serve_process():
-    u = service.systemd_unit("/home/me/.config/kllm", python="/home/me/.local/share/pipx/venvs/kllm/bin/python",
+    u = service.systemd_unit("/home/me/.config/cllm", python="/home/me/.local/share/pipx/venvs/cllm/bin/python",
                              home="/home/me")
     cp = parse_unit(u)
-    assert cp["Service"]["ExecStart"] == "/home/me/.local/share/pipx/venvs/kllm/bin/python -m gateway.cli serve"
+    assert cp["Service"]["ExecStart"] == "/home/me/.local/share/pipx/venvs/cllm/bin/python -m gateway.cli serve"
     assert cp["Service"]["Restart"] == "always" and cp["Service"]["Type"] == "simple"
-    assert cp["Service"]["WorkingDirectory"] == "/home/me/.config/kllm"
-    assert "KLLM_ROOT=/home/me/.config/kllm" in u
+    assert cp["Service"]["WorkingDirectory"] == "/home/me/.config/cllm"
+    assert "CLLM_ROOT=/home/me/.config/cllm" in u
     assert "/home/me/.local/bin" in u                     # PATH has the legacy kgN wrappers + user bin
     assert cp["Install"]["WantedBy"] == "default.target"
     assert "PYTHONPATH" not in u                          # installed package: no path hacks
@@ -25,12 +25,12 @@ def test_systemd_unit_runs_one_serve_process():
 
 
 def test_systemd_unit_checkout_sets_pythonpath_and_quotes_spaces():
-    u = service.systemd_unit("/run/media/me/New Volume/kllm", python="/run/media/me/New Volume/kllm/.venv/bin/python",
-                             pkg_root="/run/media/me/New Volume/kllm", home="/home/me")
-    assert 'Environment="KLLM_ROOT=/run/media/me/New Volume/kllm"' in u
-    assert 'Environment="PYTHONPATH=/run/media/me/New Volume/kllm"' in u
-    assert 'ExecStart="/run/media/me/New Volume/kllm/.venv/bin/python" -m gateway.cli serve' in u
-    assert 'WorkingDirectory=/run/media/me/New Volume/kllm' in u
+    u = service.systemd_unit("/run/media/me/New Volume/cllm", python="/run/media/me/New Volume/cllm/.venv/bin/python",
+                             pkg_root="/run/media/me/New Volume/cllm", home="/home/me")
+    assert 'Environment="CLLM_ROOT=/run/media/me/New Volume/cllm"' in u
+    assert 'Environment="PYTHONPATH=/run/media/me/New Volume/cllm"' in u
+    assert 'ExecStart="/run/media/me/New Volume/cllm/.venv/bin/python" -m gateway.cli serve' in u
+    assert 'WorkingDirectory=/run/media/me/New Volume/cllm' in u
 
 
 def test_systemd_percent_is_escaped():
@@ -38,10 +38,10 @@ def test_systemd_percent_is_escaped():
 
 
 def test_launchd_plist():
-    d = plistlib.loads(service.launchd_plist("/Users/me/.config/kllm", python="/opt/venv/bin/python", home="/Users/me"))
-    assert d["Label"] == "com.kllm.serve"
+    d = plistlib.loads(service.launchd_plist("/Users/me/.config/cllm", python="/opt/venv/bin/python", home="/Users/me"))
+    assert d["Label"] == "com.cllm.serve"
     assert d["ProgramArguments"] == ["/opt/venv/bin/python", "-m", "gateway.cli", "serve"]
-    assert d["EnvironmentVariables"]["KLLM_ROOT"] == "/Users/me/.config/kllm"
+    assert d["EnvironmentVariables"]["CLLM_ROOT"] == "/Users/me/.config/cllm"
     assert "/Users/me/.local/bin" in d["EnvironmentVariables"]["PATH"]
     assert d["RunAtLoad"] is True and d["KeepAlive"] is True
     assert d["StandardOutPath"].endswith("logs/serve.log")
@@ -51,14 +51,14 @@ def test_install_linux_writes_unit_only_when_start_false(tmp_path):
     root = tmp_path / "root"
     path = service.install(platform="linux", dest_dir=tmp_path / "units", start=False, root=root,
                            python="/usr/bin/python3", log=lambda *a: None)
-    assert path == tmp_path / "units" / "kllm.service"
+    assert path == tmp_path / "units" / "cllm.service"
     assert "ExecStart=/usr/bin/python3 -m gateway.cli serve" in path.read_text(encoding="utf-8")
 
 
 def test_install_macos_writes_plist(tmp_path):
     path = service.install(platform="darwin", dest_dir=tmp_path / "LA", start=False, root=tmp_path / "r",
                            python="/usr/bin/python3", log=lambda *a: None)
-    assert path.name == "com.kllm.serve.plist"
+    assert path.name == "com.cllm.serve.plist"
     assert plistlib.loads(path.read_bytes())["ProgramArguments"][-1] == "serve"
     assert (tmp_path / "r" / "logs").is_dir()
 
@@ -74,7 +74,7 @@ def test_install_other_platform_prints_manual_instructions(tmp_path, monkeypatch
 def test_windows_task_command_starts_serve_at_logon(tmp_path):
     cmd = service.windows_task_command(tmp_path, python="/usr/bin/python3")
     assert cmd[:3] == ["schtasks", "/Create", "/TN"]
-    assert "kllm serve" in cmd
+    assert "cllm serve" in cmd
     assert "/SC" in cmd and "ONLOGON" in cmd
     assert str(tmp_path) in cmd[-2] or any(str(tmp_path) in a for a in cmd)
 

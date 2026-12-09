@@ -11,7 +11,7 @@ function idb() {
   if (DB.db) return Promise.resolve(DB.db);
   return new Promise((ok, bad) => {
     let req;
-    try { req = indexedDB.open("kllm-chat", 1); } catch (e) { bad(e); return; }
+    try { req = indexedDB.open("cllm-chat", 1); } catch (e) { bad(e); return; }
     req.onupgradeneeded = () => req.result.createObjectStore("chats", { keyPath: "id" });
     req.onsuccess = () => { DB.db = req.result; ok(DB.db); };
     req.onerror = () => bad(req.error);
@@ -35,7 +35,7 @@ const newId = () => Date.now().toString(36) + Math.floor(performance.now() * 100
 
 const KIND = {
   chat: { title: "Chat", noun: "chat", nouns: "Chats", hello: ["What should we work on?", "Every answer runs on your Kaggle pool."],
-    placeholder: "Message kllm", suggestions: ["Explain what this error means and how to fix it", "Write a Python script that renames files by date",
+    placeholder: "Message cllm", suggestions: ["Explain what this error means and how to fix it", "Write a Python script that renames files by date",
       "Summarise the trade-offs between Q4_K_M and IQ3 quants", "Review this function for bugs"] },
   image: { title: "Image", noun: "image", nouns: "Images", hello: ["Describe an image.", "It is drawn on your Kaggle pool."],
     placeholder: "Describe the image you want", suggestions: ["A lighthouse on a cliff at dawn, film photo", "A server rack lit by one cold blue light, long exposure",
@@ -398,7 +398,7 @@ export async function mountConvo(el, ctx, kind) {
     const m = thread.messages[i], u = m.items[j];
     const s = sheet({ title: K.title, sub: [m.model, m.stats && m.stats.size, m.stats && m.stats.backend && m.stats.backend.replace("kaggle:", "")].filter(Boolean).join(" · "), wide: true,
       body: html`<img class="k-media-big" src="${u}" alt="${m.prompt || ""}"><p style="margin-top:14px">${m.prompt || ""}</p>`,
-      foot: html`<button class="k-btn k-sm" data-use>Use prompt</button><a class="k-btn k-sm" href="${u}" download="kllm-${Date.now()}.png">Download</a>` });
+      foot: html`<button class="k-btn k-sm" data-use>Use prompt</button><a class="k-btn k-sm" href="${u}" download="cllm-${Date.now()}.png">Download</a>` });
     $("[data-use]", s.el).onclick = () => { input.value = m.prompt || ""; autosize(); s.close(); input.focus(); };
   };
 
@@ -487,7 +487,7 @@ export async function mountConvo(el, ctx, kind) {
     let tFirst = null, tThinkEnd = null, lastPaint = 0;
     try {
       const res = await fetch("/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
-      reply.stats.backend = res.headers.get("x-kllm-backend");
+      reply.stats.backend = res.headers.get("x-cllm-backend");
       if (!res.ok) { let t = await res.text(); try { const j = JSON.parse(t); t = (j.error && j.error.message) || j.detail || t; } catch { /* text */ } throw new Error(`HTTP ${res.status}: ${String(t).slice(0, 400)}`); }
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = "";
@@ -513,7 +513,7 @@ export async function mountConvo(el, ctx, kind) {
         if (performance.now() - lastPaint > 60) { lastPaint = performance.now(); paintLive(th, reply); }
       }
     } catch (e) {
-      reply.error = e.name === "AbortError" ? "Stopped." : String(e.message || e).startsWith("Failed to fetch") ? "The relay is not running. Start it with `kllm serve`." : String(e.message || e);
+      reply.error = e.name === "AbortError" ? "Stopped." : String(e.message || e).startsWith("Failed to fetch") ? "The relay is not running. Start it with `cllm serve`." : String(e.message || e);
     }
     const tEnd = performance.now();
     reply.live = false;
@@ -549,7 +549,7 @@ export async function mountConvo(el, ctx, kind) {
       try { data = JSON.parse(text); } catch { data = { error: { message: text.slice(0, 300) } }; }
       if (!res.ok) throw new Error((data.error && data.error.message) || data.detail || `HTTP ${res.status}`);
       const local = (data.data || []).map(d => d.b64_mp4 ? `data:video/mp4;base64,${d.b64_mp4}` : d.b64_json ? `data:image/png;base64,${d.b64_json}` : d.url).filter(Boolean);
-      reply.stats = { took: (Date.now() - reply.t0) / 1000, backend: res.headers.get("x-kllm-backend"), size: body.size || "" };
+      reply.stats = { took: (Date.now() - reply.t0) / 1000, backend: res.headers.get("x-cllm-backend"), size: body.size || "" };
       // prefer the copies the relay saved, so the thread keeps small URLs and survives reloads
       // the relay writes its copy just after answering: look twice before falling back to the inline data
       let saved = [];
@@ -562,7 +562,7 @@ export async function mountConvo(el, ctx, kind) {
       reply.items = saved.length >= local.length && saved.length ? saved.slice(0, local.length).reverse() : local;
       if (!reply.items.length) reply.error = "The kernel answered without any output.";
     } catch (e) {
-      reply.error = e.name === "AbortError" ? "Stopped. The kernel may still finish this request, and the result will appear under Recent." : String(e.message || e).startsWith("Failed to fetch") ? "The relay is not running. Start it with `kllm serve`." : String(e.message || e);
+      reply.error = e.name === "AbortError" ? "Stopped. The kernel may still finish this request, and the result will appear under Recent." : String(e.message || e).startsWith("Failed to fetch") ? "The relay is not running. Start it with `cllm serve`." : String(e.message || e);
     } finally { clearInterval(tick); }
     reply.live = false;
     paintLive(th, reply);

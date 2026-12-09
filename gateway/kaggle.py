@@ -169,7 +169,7 @@ def account_env(acct, base_env=None):
     # Optional egress isolation: route this account's API traffic through a proxy so
     # the source IP Kaggle sees is not ours. Inert unless set (per-account or process-wide).
     # Accepts http(s):// proxies or socks5:// (Tor) — the latter needs `pip install socksio`.
-    proxy = acct.get("egress_proxy") or os.environ.get("KLLM_EGRESS_PROXY")
+    proxy = acct.get("egress_proxy") or os.environ.get("CLLM_EGRESS_PROXY")
     if proxy:
         p = str(proxy)
         vars_ = ("SOCKS_PROXY", "socks_proxy") if p.lower().startswith("socks") else \

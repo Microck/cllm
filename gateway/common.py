@@ -1,4 +1,4 @@
-"""Shared config, paths, state, and model-registry helpers for kllm."""
+"""Shared config, paths, state, and model-registry helpers for cllm."""
 import os, sys, json, time, shutil, threading, pathlib, contextlib, yaml
 
 try:                                   # POSIX
@@ -19,15 +19,15 @@ def is_checkout():
 
 def default_root():
     """Where config.yaml, models.yaml, state/ and logs/ live.
-    $KLLM_ROOT, else the checkout itself, else the per-user config dir (pipx / uv tool install)."""
-    env = os.environ.get("KLLM_ROOT")
+    $CLLM_ROOT, else the checkout itself, else the per-user config dir (pipx / uv tool install)."""
+    env = os.environ.get("CLLM_ROOT")
     if env:
         return pathlib.Path(env).expanduser()
     if is_checkout():
         return PKG_ROOT
     if os.name == "nt":
-        return pathlib.Path(os.environ.get("APPDATA") or pathlib.Path.home() / "AppData" / "Roaming") / "kllm"
-    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "kllm"
+        return pathlib.Path(os.environ.get("APPDATA") or pathlib.Path.home() / "AppData" / "Roaming") / "cllm"
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "cllm"
 
 
 ROOT = default_root()
@@ -68,8 +68,8 @@ def load_config():
         with open(CONFIG_FILE, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     except FileNotFoundError:
-        raise ConfigMissing(f"no config at {CONFIG_FILE}. Run `kllm init` first "
-                            f"(config lives in $KLLM_ROOT, default {ROOT}).") from None
+        raise ConfigMissing(f"no config at {CONFIG_FILE}. Run `cllm init` first "
+                            f"(config lives in $CLLM_ROOT, default {ROOT}).") from None
 
 def load_models():
     with open(MODELS_FILE, encoding="utf-8") as f:
@@ -238,7 +238,7 @@ def account_provider(account, cfg=None):
     return account_config(account, cfg).get("provider") or "kaggle"
 
 def selected_runtime(cfg=None):
-    """The runtime the user picked (`runtime:` in config.yaml, set by `kllm init` and the Settings page). kllm only
+    """The runtime the user picked (`runtime:` in config.yaml, set by `cllm init` and the Settings page). cllm only
     launches on accounts of this provider; the other provider's accounts stay idle, so a slow Colab allocation never
     spills onto Kaggle. Unset: colab when a Colab account exists, else kaggle (configs written before the setting)."""
     cfg = cfg if cfg is not None else load_config()
@@ -324,7 +324,7 @@ def quota_total(account, state=None):
 def mark_quota_exhausted(account):
     """Flag an account as weekly-GPU-quota-dead until the next Kaggle weekly reset.
     Call this when Kaggle itself rejects a push with 'Maximum weekly GPU quota ... reached';
-    kllm's own usage tally can under-report those accounts, so the flag is authoritative."""
+    cllm's own usage tally can under-report those accounts, so the flag is authoritative."""
     until = _week_start(time.time()) + WEEK
     with mutate_state() as s:
         acct = (s.setdefault("accounts", {})).setdefault(account, {})
@@ -392,7 +392,7 @@ def set_section_value(section, key, value):
         CONFIG_FILE.write_text(txt, encoding="utf-8")
 
 
-# ---- relay auto-start (first use brings the stack up, no manual `kllm serve`) ----
+# ---- relay auto-start (first use brings the stack up, no manual `cllm serve`) ----
 def relay_base(cfg=None):
     """http://127.0.0.1:<relay_port> for this checkout's config."""
     try:
@@ -403,7 +403,7 @@ def relay_base(cfg=None):
 
 
 def relay_up(base=None, timeout=4):
-    """True when `kllm serve` already answers on this machine."""
+    """True when `cllm serve` already answers on this machine."""
     import urllib.request
     try:
         with urllib.request.urlopen((base or relay_base()) + "/__relay/health",
@@ -414,9 +414,9 @@ def relay_up(base=None, timeout=4):
 
 
 def ensure_serve(wait_seconds=30, log=None):
-    """Start `kllm serve` detached when it isn't running, then wait for it.
+    """Start `cllm serve` detached when it isn't running, then wait for it.
 
-    This is what makes "select a kllm model and start a session" work with zero
+    This is what makes "select a cllm model and start a session" work with zero
     manual steps: the relay (~55 MB) comes up on first use, autoscale then starts
     the GPU backend on the first request (~8-10 min cold) and retires it after
     `idle_stop_minutes` idle. Safe to call when already running (no-op: True).
@@ -425,7 +425,7 @@ def ensure_serve(wait_seconds=30, log=None):
     import urllib.request
     if relay_up():
         return True
-    env = dict(os.environ, KLLM_ROOT=str(ROOT),
+    env = dict(os.environ, CLLM_ROOT=str(ROOT),
                PYTHONPATH=os.pathsep.join(filter(None, [str(PKG_ROOT),
                                                          os.environ.get("PYTHONPATH")])))
     cmd = [sys.executable, "-m", "gateway.cli", "serve"]
@@ -458,7 +458,7 @@ def ensure_serve(wait_seconds=30, log=None):
                              stdin=subprocess.DEVNULL, start_new_session=True)
     except Exception as e:
         if log:
-            log(f"could not start `kllm serve`: {e}")
+            log(f"could not start `cllm serve`: {e}")
         return False
     deadline = time.time() + wait_seconds
     while time.time() < deadline:
@@ -466,7 +466,7 @@ def ensure_serve(wait_seconds=30, log=None):
         if relay_up():
             return True
     if log:
-        log(f"started `kllm serve` but the relay is not answering yet "
+        log(f"started `cllm serve` but the relay is not answering yet "
             f"(see {LOG_DIR / 'serve.log'})")
     return False
 

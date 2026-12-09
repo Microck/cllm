@@ -1,24 +1,24 @@
-"""`kllm uninstall`: remove everything kllm put on this machine, after showing exactly what will go.
+"""`cllm uninstall`: remove everything cllm put on this machine, after showing exactly what will go.
 
 Order matters: GPUs first (so no Kaggle quota keeps burning), then the relay and the background service (so
-nothing restarts kllm), then the icon and the tool configs it wrote, then its own files, and the package last.
+nothing restarts cllm), then the icon and the tool configs it wrote, then its own files, and the package last.
 
-Never removed: your own Kaggle credentials (~/.kaggle/kaggle.json or ~/.kaggle/access_token), anything kllm did not
-create, and, in a git checkout, the repository itself (only kllm's runtime files inside it).
+Never removed: your own Kaggle credentials (~/.kaggle/kaggle.json or ~/.kaggle/access_token), anything cllm did not
+create, and, in a git checkout, the repository itself (only cllm's runtime files inside it).
 """
 import os, pathlib, shutil, subprocess, sys, time, urllib.request
 
 from . import common
 
-# runtime files kllm writes into its root folder (all of them when the root is kllm's own config folder)
+# runtime files cllm writes into its root folder (all of them when the root is cllm's own config folder)
 RUNTIME = ["config.yaml", "config.yaml.bak", "models.yaml", "state", "logs", "media", "kaggle_accounts", "litellm",
            "bin/cloudflared", "bin/cloudflared.exe"]
 
 
 def _root_is_dedicated(root):
-    """True when the root is kllm's own folder (pip/uv/pipx install), not a git checkout or another project."""
+    """True when the root is cllm's own folder (pip/uv/pipx install), not a git checkout or another project."""
     root = pathlib.Path(root)
-    return not (root / "pyproject.toml").exists() and not (root / ".git").exists() and root.name.lower() == "kllm"
+    return not (root / "pyproject.toml").exists() and not (root / ".git").exists() and root.name.lower() == "cllm"
 
 
 def files_to_remove(root=None):
@@ -31,7 +31,7 @@ def files_to_remove(root=None):
 
 
 def credential_files(cfg):
-    """Credential copies kllm itself created for its accounts (never the user's own ~/.kaggle)."""
+    """Credential copies cllm itself created for its accounts (never the user's own ~/.kaggle)."""
     from . import accounts
     out = []
     for a in cfg.get("accounts") or []:
@@ -43,7 +43,7 @@ def credential_files(cfg):
 
 
 def tool_undos():
-    """(tool id, what, label) for every tool setting kllm's Connect page wrote and can undo."""
+    """(tool id, what, label) for every tool setting cllm's Connect page wrote and can undo."""
     from . import connect
     out = []
     try:
@@ -89,7 +89,7 @@ def stop_relay(wait_s=15):
 
 
 def plan(keep_config=False):
-    """What `kllm uninstall` would do, as [(label, kind, detail)], for the preview."""
+    """What `cllm uninstall` would do, as [(label, kind, detail)], for the preview."""
     try:
         cfg = common.load_config()
     except Exception:
@@ -98,21 +98,21 @@ def plan(keep_config=False):
     if (common.read_state() or {}).get("backends"):
         steps.append(("Stop running Kaggle GPUs", "gpus", None))
     if relay_running():
-        steps.append((f"Stop the kllm relay at {common.relay_base()}", "relay", None))
+        steps.append((f"Stop the cllm relay at {common.relay_base()}", "relay", None))
     steps.append(("Remove the background service, if installed", "service", None))
-    steps.append(("Remove the kllm desktop and app-menu icon, if present", "shortcut", None))
+    steps.append(("Remove the cllm desktop and app-menu icon, if present", "shortcut", None))
     for tool, what, label in tool_undos():
-        steps.append((f"Undo kllm's change to {label}", "tool", (tool, what)))
+        steps.append((f"Undo cllm's change to {label}", "tool", (tool, what)))
     if not keep_config:
         for p in credential_files(cfg):
-            steps.append((f"Delete kllm's copy of Kaggle credentials: {p}", "path", p))
+            steps.append((f"Delete cllm's copy of Kaggle credentials: {p}", "path", p))
         for p in files_to_remove():
             steps.append((f"Delete {p}", "path", p))
     rc = package_command()
     if rc["steps"] or rc["paths"]:
-        steps.append((f"Uninstall the kllm-gateway package: {rc['display']}", "package", rc))
+        steps.append((f"Uninstall the cllm-gateway package: {rc['display']}", "package", rc))
     else:
-        steps.append((f"kllm runs from a git checkout ({common.PKG_ROOT}); delete that folder yourself if you no "
+        steps.append((f"cllm runs from a git checkout ({common.PKG_ROOT}); delete that folder yourself if you no "
                       "longer want it", "note", None))
     return steps
 

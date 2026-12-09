@@ -2,7 +2,7 @@
 # Quick toggle to enable or disable MCP servers for Claude Code in Antigravity IDE
 # When disabled, saves ~13k+ tokens of system prompt context.
 
-CONFIG_DIR="${HOME}/.config/kllm"
+CONFIG_DIR="${HOME}/.config/cllm"
 MODE_FILE="${CONFIG_DIR}/mcp_mode"
 
 mkdir -p "${CONFIG_DIR}"
@@ -24,12 +24,12 @@ case "$1" in
         echo "Current Claude Code MCP mode: [${CURRENT^^}]"
         echo ""
         echo "Commands:"
-        echo "  kllm-mcp off    -> Disable MCP servers in IDE (lean mode, save ~13k tokens)"
-        echo "  kllm-mcp on     -> Enable MCP servers in IDE"
-        echo "  kllm-mcp status -> Check current mode"
+        echo "  cllm-mcp off    -> Disable MCP servers in IDE (lean mode, save ~13k tokens)"
+        echo "  cllm-mcp on     -> Enable MCP servers in IDE"
+        echo "  cllm-mcp status -> Check current mode"
         ;;
     *)
-        echo "Usage: kllm-mcp [on | off | status]"
+        echo "Usage: cllm-mcp [on | off | status]"
         exit 1
         ;;
 esac

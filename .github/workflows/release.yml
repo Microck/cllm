@@ -1,9 +1,9 @@
 name: release
 
-# Push a tag like v0.3.0 to publish that version to PyPI (then: pipx install kllm-gateway / uv tool install kllm-gateway).
+# Push a tag like v0.3.0 to publish that version to PyPI (then: pipx install cllm-gateway / uv tool install cllm-gateway).
 # Uses PyPI trusted publishing: no API token is stored in this repository. One-time setup on pypi.org:
-#   Account -> Publishing -> Add a pending publisher: project "kllm-gateway", owner "SANTHAN-KUMAR",
-#   repository "kllm", workflow "release.yml", environment "pypi".
+#   Account -> Publishing -> Add a pending publisher: project "cllm-gateway", owner "SANTHAN-KUMAR",
+#   repository "cllm", workflow "release.yml", environment "pypi".
 on:
   push:
     tags: ["v*"]

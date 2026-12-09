@@ -3,7 +3,7 @@
 # Run this on your LOCAL machine (not in Kaggle)
 set -euo pipefail
 
-TUNNEL_NAME="${1:-kllm}"
+TUNNEL_NAME="${1:-cllm}"
 HOSTNAME="${2:-}"
 KAGGLE_USER="${KAGGLE_USER:?set KAGGLE_USER to your Kaggle username (owner of the credentials dataset)}"
 
@@ -53,18 +53,18 @@ fi
 # Step 4: Prepare Kaggle dataset
 echo ""
 echo "Step 4: Preparing Kaggle dataset..."
-DATASET_DIR="/tmp/kllm-tunnel-dataset"
+DATASET_DIR="/tmp/cllm-tunnel-dataset"
 mkdir -p "$DATASET_DIR"
 cp "$CREDS" "$DATASET_DIR/credentials.json"
 cat > "$DATASET_DIR/dataset-metadata.json" <<EOF
 {
-  "title": "kllm-tunnel-credentials",
-  "id": "${KAGGLE_USER}/kllm-tunnel-credentials",
+  "title": "cllm-tunnel-credentials",
+  "id": "${KAGGLE_USER}/cllm-tunnel-credentials",
   "licenses": [{"name": "CC0-1.0"}]
 }
 EOF
 cat > "$DATASET_DIR/README.md" <<'EOF'
-# KLLM Tunnel Credentials
+# CLLM Tunnel Credentials
 Place your cloudflared tunnel credentials file here as `credentials.json`.
 The kernel will automatically find and use it for the named tunnel.
 EOF
@@ -77,11 +77,11 @@ if command -v kaggle >/dev/null 2>&1; then
     cd "$DATASET_DIR"
     kaggle datasets create -p . 2>&1 || kaggle datasets version -p . -m "update credentials" 2>&1
     echo ""
-    echo "Dataset uploaded. Add '${KAGGLE_USER}/kllm-tunnel-credentials' to your kernel metadata."
+    echo "Dataset uploaded. Add '${KAGGLE_USER}/cllm-tunnel-credentials' to your kernel metadata."
 else
     echo "kaggle CLI not found. Upload manually:"
     echo "  1. Go to https://www.kaggle.com/datasets"
-    echo "  2. Create new dataset: 'kllm-tunnel-credentials'"
+    echo "  2. Create new dataset: 'cllm-tunnel-credentials'"
     echo "  3. Upload: $DATASET_DIR/credentials.json"
 fi
 

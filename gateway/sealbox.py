@@ -1,6 +1,6 @@
 """Sealed rendezvous messages: encrypt-then-MAC with the standard library only.
 
-The kernel and this PC share `rendezvous_secret` (random, made by `kllm init`, baked into the private kernel the
+The kernel and this PC share `rendezvous_secret` (random, made by `cllm init`, baked into the private kernel the
 same way the backend API key is). Everything that crosses the public relay (ntfy) is sealed with it:
 
   - confidentiality: HMAC-SHA256 in counter mode as the keystream (a PRF-CTR stream cipher), fresh 16-byte nonce
@@ -28,8 +28,8 @@ def _k(secret, label):
 
 def topics(secret):
     """(status_topic, control_topic): unguessable ntfy topic names derived from the secret."""
-    return ("kllm-" + _k(secret, b"kllm-topic-status").hex()[:40],
-            "kllm-" + _k(secret, b"kllm-topic-control").hex()[:40])
+    return ("cllm-" + _k(secret, b"cllm-topic-status").hex()[:40],
+            "cllm-" + _k(secret, b"cllm-topic-control").hex()[:40])
 
 
 def _stream(key, nonce, n):
@@ -43,8 +43,8 @@ def _stream(key, nonce, n):
 def seal(secret, obj):
     pt = json.dumps(obj, separators=(",", ":")).encode("utf-8")
     nonce = os.urandom(16)
-    ct = bytes(a ^ b for a, b in zip(pt, _stream(_k(secret, b"kllm-enc"), nonce, len(pt))))
-    tag = hmac.new(_k(secret, b"kllm-mac"), VERSION + nonce + ct, hashlib.sha256).digest()
+    ct = bytes(a ^ b for a, b in zip(pt, _stream(_k(secret, b"cllm-enc"), nonce, len(pt))))
+    tag = hmac.new(_k(secret, b"cllm-mac"), VERSION + nonce + ct, hashlib.sha256).digest()
     return "v1." + base64.urlsafe_b64encode(nonce + ct + tag).decode("ascii").rstrip("=")
 
 
@@ -58,10 +58,10 @@ def unseal(secret, text):
         if len(raw) < 16 + 32:
             return None
         nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
-        want = hmac.new(_k(secret, b"kllm-mac"), VERSION + nonce + ct, hashlib.sha256).digest()
+        want = hmac.new(_k(secret, b"cllm-mac"), VERSION + nonce + ct, hashlib.sha256).digest()
         if not hmac.compare_digest(tag, want):
             return None
-        pt = bytes(a ^ b for a, b in zip(ct, _stream(_k(secret, b"kllm-enc"), nonce, len(ct))))
+        pt = bytes(a ^ b for a, b in zip(ct, _stream(_k(secret, b"cllm-enc"), nonce, len(ct))))
         obj = json.loads(pt.decode("utf-8"))
         return obj if isinstance(obj, dict) else None
     except Exception:

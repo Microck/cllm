@@ -261,7 +261,7 @@ def test_relay_transparent_proxy_streaming(env):
                 "/v1/messages",
                 headers={
                     "content-type": "application/json",
-                    "x-api-key": "sk-kllm-local",
+                    "x-api-key": "sk-cllm-local",
                     "anthropic-version": "2023-06-01"
                 },
                 json={
@@ -358,7 +358,7 @@ def test_relay_transparent_proxy_non_streaming(env):
                 "/v1/messages",
                 headers={
                     "content-type": "application/json",
-                    "x-api-key": "sk-kllm-local",
+                    "x-api-key": "sk-cllm-local",
                     "anthropic-version": "2023-06-01"
                 },
                 json={

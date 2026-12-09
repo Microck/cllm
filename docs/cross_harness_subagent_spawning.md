@@ -17,7 +17,7 @@
                         ▼                              ▼
 ┌───────────────────────────────────────┐      ┌───────────────────────────────┐
 │     SUBAGENT 1: Claude Code Harness   │      │   SUBAGENT 2: OpenCode Harness│
-│  • CLI process: `claude-kllm -p ...`  │      │   • CLI process: `opencode...`│
+│  • CLI process: `claude-cllm -p ...`  │      │   • CLI process: `opencode...`│
 │  • Native Claude Code tools (Bash,    │      │   • OpenCode native tools     │
 │    Edit, Read, Glob, Grep)            │      │                               │
 │  • Free Compute: Kaggle 2xT4 GPUs     │      │   • Free Compute: Kaggle GPUs │
@@ -25,7 +25,7 @@
 └───────────────────────────────────────┘      └───────────────────────────────┘
 ```
 
-Instead of trying to force disparate harnesses to speak a fragile live wire protocol, **the Frontier Cloud LLM acts as a Main Agent that literally spawns and controls subagents inside target harnesses** (`claude-kllm`, `opencode`, `agy`), where each subagent is powered entirely by the **free Kaggle GPU cluster** (`qwen3.6-35b` or Swarm).
+Instead of trying to force disparate harnesses to speak a fragile live wire protocol, **the Frontier Cloud LLM acts as a Main Agent that literally spawns and controls subagents inside target harnesses** (`claude-cllm`, `opencode`, `agy`), where each subagent is powered entirely by the **free Kaggle GPU cluster** (`qwen3.6-35b` or Swarm).
 
 ---
 
@@ -37,7 +37,7 @@ Instead of trying to force disparate harnesses to speak a fragile live wire prot
    - **OpenCode** has lightweight terminal integrations.
    - Rather than reinventing these tools, the Main Agent reuses the entire harness as an isolated worker container.
 2. **Kaggle GPUs Do 100% of the Heavy Lifting**:
-   - The subagent process is spawned with `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` (pointing to KLLM).
+   - The subagent process is spawned with `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` (pointing to CLLM).
    - Reading 40 files, grepping across directories, making 15 code edits, and running test suites repeatedly consumes **0 cloud tokens**. All inferences run on Kaggle's free dual T4 GPUs.
 3. **Massive Token & Cost Protection for the Cloud Model**:
    - The Main Agent never sees the 50,000 raw tokens of intermediate bash logs, terminal noise, or full file contents.
@@ -63,8 +63,8 @@ sequenceDiagram
     autonumber
     actor User
     participant MainAgent as Main Agent (Frontier Cloud in Antigravity)
-    participant Spawner as kllm Spawner Daemon (:8080)
-    participant ClaudeCode as Subagent Process (claude-kllm)
+    participant Spawner as cllm Spawner Daemon (:8080)
+    participant ClaudeCode as Subagent Process (claude-cllm)
     participant KaggleGPU as Kaggle GPU Cluster (Qwen 35B)
 
     User->>MainAgent: "Implement Bearer token support in gateway/auth.py and verify tests"
@@ -72,7 +72,7 @@ sequenceDiagram
     
     MainAgent->>Spawner: Tool Call: spawn_harness_subagent(<br/>harness="claude-code",<br/>task="Implement Bearer tokens in gateway/auth.py. Run pytest tests/test_gateway_key.py",<br/>scope=["gateway/auth.py", "tests/test_gateway_key.py"]<br/>)
 
-    Spawner->>ClaudeCode: Launch headless process:<br/>claude-kllm -p "<task prompt + scope constraints>"
+    Spawner->>ClaudeCode: Launch headless process:<br/>claude-cllm -p "<task prompt + scope constraints>"
     
     rect rgb(240, 248, 255)
         Note over ClaudeCode,KaggleGPU: Heavy Execution Phase (Free Kaggle Compute)
@@ -92,7 +92,7 @@ sequenceDiagram
 
 ## 4. Subagent Spawner Architecture (`gateway/spawner.py`)
 
-The spawner daemon runs inside `kllm serve` and exposes a universal API and MCP tool interface:
+The spawner daemon runs inside `cllm serve` and exposes a universal API and MCP tool interface:
 
 ### 1. The Harness Adapter Interface
 ```python
@@ -104,7 +104,7 @@ class BaseHarnessDriver:
 class ClaudeCodeDriver(BaseHarnessDriver):
     async def spawn(self, task: str, scope: list[str], timeout: int) -> SubagentResult:
         cmd = [
-            "claude-kllm",
+            "claude-cllm",
             "-p", task,
             "--permission-mode=bypassPermissions",
         ]
@@ -172,7 +172,7 @@ When the subagent completes, the spawner parses git status, test logs, and the s
 ## 6. Implementation Roadmap
 
 1. **`gateway/spawner.py`**:
-   - Harness drivers for `claude-code` (`bin/claude-kllm -p ...`), `opencode`, and shell subagents.
+   - Harness drivers for `claude-code` (`bin/claude-cllm -p ...`), `opencode`, and shell subagents.
    - Git delta & test output extractor.
 2. **`gateway/mcp_server.py`**:
    - Expose `spawn_harness_subagent` and `list_subagents` over local MCP (`http://127.0.0.1:8080/mcp`).

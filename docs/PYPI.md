@@ -1,8 +1,8 @@
-# kllm: free GPU LLMs for Claude Code, opencode and any OpenAI client
+# cllm: free GPU LLMs for Claude Code, opencode and any OpenAI client
 
-![kllm: free GPUs for your coding agent. pipx install kllm-gateway. OpenAI and Anthropic API on localhost](https://raw.githubusercontent.com/SANTHAN-KUMAR/kllm/main/docs/assets/banner.svg)
+![cllm: free GPUs for your coding agent. pipx install cllm-gateway. OpenAI and Anthropic API on localhost](https://raw.githubusercontent.com/SANTHAN-KUMAR/kllm/main/docs/assets/banner.svg)
 
-**kllm runs open-weight LLMs on Kaggle's free GPUs and gives your coding tools a local API for them.** It serves
+**cllm runs open-weight LLMs on Kaggle's free GPUs and gives your coding tools a local API for them.** It serves
 Qwen and other GGUF models (including abliterated ones) through llama.cpp on two free Tesla T4s, behind an OpenAI
 and Anthropic compatible endpoint on `127.0.0.1`. No local GPU, no API bill.
 
@@ -13,21 +13,21 @@ warm, and stops the GPU when you go idle.
 | 15,481 requests | 98.95% succeeded | 750M prompt tokens | 89.8% from cache | 395K largest context |
 | --- | --- | --- | --- | --- |
 
-<sub>Six weeks of one developer's Claude Code and opencode sessions (Oct 6 to Nov 16 2026), from kllm's request log.</sub>
+<sub>Six weeks of one developer's Claude Code and opencode sessions (Oct 6 to Nov 16 2026), from cllm's request log.</sub>
 
 ## Install and run
 
 ```bash
-pipx install kllm-gateway      # or: uv tool install kllm-gateway, or: pip install kllm-gateway
-kllm                           # opens the panel; paste your Kaggle token once
-claude-kllm                    # Claude Code on a 35B model in Kaggle
+pipx install cllm-gateway      # or: uv tool install cllm-gateway, or: pip install cllm-gateway
+cllm                           # opens the panel; paste your Kaggle token once
+claude-cllm                    # Claude Code on a 35B model in Kaggle
 ```
 
-The package is `kllm-gateway`; it installs the `kllm` and `claude-kllm` commands. You need a Kaggle account with
+The package is `cllm-gateway`; it installs the `cllm` and `claude-cllm` commands. You need a Kaggle account with
 a verified phone number (Kaggle's rule for GPU access). The first request starts a GPU in about 8 to 10 minutes;
 after that, requests go straight through.
 
-![kllm's first-run page: open your Kaggle settings, verify your phone, create a token, then paste it or drop kaggle.json](https://raw.githubusercontent.com/SANTHAN-KUMAR/kllm/main/docs/assets/panel-welcome.png)
+![cllm's first-run page: open your Kaggle settings, verify your phone, create a token, then paste it or drop kaggle.json](https://raw.githubusercontent.com/SANTHAN-KUMAR/kllm/main/docs/assets/panel-welcome.png)
 
 ## Models measured on two T4s
 
@@ -41,12 +41,12 @@ after that, requests go straight through.
 
 | Tool | How |
 | --- | --- |
-| Claude Code | `claude-kllm` |
+| Claude Code | `claude-cllm` |
 | opencode, Qwen Code, Codex CLI, Gemini CLI, Antigravity, Cursor | the panel's Connect page writes their config |
-| OpenAI clients | base URL `http://127.0.0.1:8080/v1`, model `kllm` |
+| OpenAI clients | base URL `http://127.0.0.1:8080/v1`, model `cllm` |
 | Anthropic clients | `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` |
 
-When a Kaggle notebook nears its 12-hour limit, kllm starts a successor and moves each conversation with its
+When a Kaggle notebook nears its 12-hour limit, cllm starts a successor and moves each conversation with its
 prompt cache warm, so long sessions continue. Idle GPUs stop by themselves to save your weekly quota.
 
 The panel's Agents workspace runs Claude Code, opencode, Codex and Antigravity as a team: each session in its own git

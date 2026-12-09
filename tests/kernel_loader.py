@@ -3,11 +3,11 @@
 import types, subprocess
 from gateway import common, orchestrator as orch
 
-CFG = {"accounts": [{"name": "kg1", "user": "u"}], "kernel_slug": "kllm", "gist_id": "g",
+CFG = {"accounts": [{"name": "kg1", "user": "u"}], "kernel_slug": "cllm", "gist_id": "g",
        "gist_token": "t", "gist_user": "x", "extra_server_args": []}
 
 
-def load_kernel(model, key="kllm-testkey", cfg=None):
+def load_kernel(model, key="cllm-testkey", cfg=None):
     """model: a registry key (str) or an entry dict (gets key 'test-model')."""
     if isinstance(model, str):
         m = common.resolve_model(model)
@@ -15,7 +15,7 @@ def load_kernel(model, key="kllm-testkey", cfg=None):
         m = dict(model); m.setdefault("key", "test-model")
     bdir, _ = orch.render_kernel(dict(CFG, **(cfg or {})), "kg1", m, key, 39000)
     src = (bdir / "server_kernel.py").read_text(encoding="utf-8")
-    mod = types.ModuleType("kllm_kernel"); mod.__name__ = "kllm_kernel"
+    mod = types.ModuleType("cllm_kernel"); mod.__name__ = "cllm_kernel"
     exec(compile(src, "server_kernel.py", "exec"), mod.__dict__)
     mod.ntfy = lambda *a, **k: True
     return mod
@@ -29,7 +29,7 @@ def llama_argv(model):
     cap = {}
     def popen(args, **kw):
         cap["args"] = args; raise Got()
-    d = tempfile.mkdtemp(prefix="kllm-kernel-")
+    d = tempfile.mkdtemp(prefix="cllm-kernel-")
     real_open = open
     def fake_open(path, *a, **k):
         if isinstance(path, str) and (path.startswith("/kaggle/") or path.startswith("/tmp/chat_template")):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compatibility wrapper: same as `kllm litellm-config`."""
+"""Compatibility wrapper: same as `cllm litellm-config`."""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from gateway import litellm_cfg

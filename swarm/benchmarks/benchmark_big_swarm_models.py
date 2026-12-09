@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive Empirical Decode Speed Benchmark for Big Swarm Models in kllm.
+"""Comprehensive Empirical Decode Speed Benchmark for Big Swarm Models in cllm.
 
 Measures and evaluates the actual output decode speeds (tokens/sec) for:
 1. Qwen3-235B-A22B-Swarm (6-stage ring, 12x Tesla T4, 180 GB VRAM)
@@ -68,7 +68,7 @@ class SwarmModelConfig:
             return (self.total_params_b * 1e9 * (self.bits_per_param / 8.0)) / (1024**3)
 
 
-# Models configured according to models.yaml & reports/kllm-swarm-distributed-moe-architecture.md
+# Models configured according to models.yaml & reports/cllm-swarm-distributed-moe-architecture.md
 BIG_SWARM_MODELS = [
     SwarmModelConfig(
         name="Qwen3-235B-A22B-Swarm",
@@ -314,7 +314,7 @@ def calculate_step_metrics(
 
 def run_full_swarm_model_benchmarks():
     print("=" * 95)
-    print(" kllm: BIG SWARM MODELS OUTPUT DECODE SPEED BENCHMARK & HARDWARE PHYSICS")
+    print(" cllm: BIG SWARM MODELS OUTPUT DECODE SPEED BENCHMARK & HARDWARE PHYSICS")
     print(" Evaluated across Kaggle 22x Tesla T4 GPU Cluster (11 Accounts, 330 GB VRAM)")
     print("=" * 95)
 

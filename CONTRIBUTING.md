@@ -1,14 +1,14 @@
-# Contributing to kllm
+# Contributing to cllm
 
 Thanks for helping. Bug reports, model results on real T4s, docs fixes and code are all welcome.
 
 ## How do I report a bug?
 
-Open an [issue](https://github.com/SANTHAN-KUMAR/kllm/issues/new/choose) with:
+Open an [issue](https://github.com/Microck/cllm/issues/new/choose) with:
 
-- what you ran (`kllm ...` or the request you sent),
+- what you ran (`cllm ...` or the request you sent),
 - what you expected and what happened,
-- the output of `kllm doctor`, with tokens and URLs removed.
+- the output of `cllm doctor`, with tokens and URLs removed.
 
 ## How do I share a model that works (or does not)?
 
@@ -19,8 +19,8 @@ how an entry moves from `unverified` to `verified`.
 ## How do I set up a development copy?
 
 ```bash
-git clone https://github.com/SANTHAN-KUMAR/kllm
-cd kllm
+git clone https://github.com/Microck/cllm
+cd cllm
 pip install -e ".[dev]"
 python -m pytest
 ```
@@ -37,7 +37,7 @@ and Windows with Python 3.10 to 3.13; CI checks all three.
 
 ## Where do I ask questions?
 
-[Discussions](https://github.com/SANTHAN-KUMAR/kllm/discussions) is the place for setup questions, ideas and
+[Discussions](https://github.com/Microck/cllm/discussions) is the place for setup questions, ideas and
 showing what you built.
 
 By contributing you agree that your work is released under the [MIT license](LICENSE), and that you follow the

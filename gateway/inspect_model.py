@@ -1,9 +1,9 @@
-"""Inspect a HuggingFace repo and turn it into a models.yaml entry: `kllm add <repo or URL>`.
+"""Inspect a HuggingFace repo and turn it into a models.yaml entry: `cllm add <repo or URL>`.
 
   GGUF repo        -> runtime llama.cpp: pick the best quant that fits the selected GPU with room for context
   diffusers repo   -> runtime diffusers, kind image or video (model_index.json; fp16 footprint from the
                       safetensors sizes)
-  anything else    -> a clear error saying what kllm can run
+  anything else    -> a clear error saying what cllm can run
 
 Only read-only GETs against huggingface.co (public repos need no token; `hf_token` in config.yaml or
 $HF_TOKEN is sent for gated ones). The network primitive `_get` is the single seam tests replace.
@@ -12,7 +12,7 @@ import json, math, os, re, struct, time, urllib.parse, urllib.request, urllib.er
 import yaml
 
 HF = "https://huggingface.co"
-UA = {"User-Agent": "kllm-inspect/1"}
+UA = {"User-Agent": "cllm-inspect/1"}
 
 BUFFER_GB = 1.5
 DIFFUSERS_RAM_GB = 28.0   # offloading keeps the whole pipeline in the kernel's ~31 GB RAM
@@ -150,7 +150,8 @@ def group_ggufs(files):
         if ".gguf.part" in low or re.search(r"\.gguf\.\d+of\d+$", low) or re.search(r"part\d+of\d+$", low):
             notes.append(f"{os.path.basename(p)}: raw-split file (needs joining by hand); skipped")
             continue
-        if not low.endswith(".gguf") or "mmproj" in low or "imatrix" in low:
+        # mmproj, imatrix and LoRA adapters ship as .gguf next to the weights but are not a model to serve.
+        if not low.endswith(".gguf") or "mmproj" in low or "imatrix" in low or re.search(r"(^|[-_.])lora([-_.]|$)", os.path.basename(low)):
             continue
         m = _SPLIT.match(os.path.basename(p))
         key = (os.path.dirname(p), m.group("stem")) if m else (p, "")
@@ -363,7 +364,7 @@ def inspect_gguf(repo, files, token, wanted, ctx, info, budget):
         args += ["-sm", "tensor"]          # split each layer across the GPUs; one GPU has nothing to split
     quant = chosen["quant"] or "Q4_K_M"
     entry = {"hf": repo, "quant": quant, "file": chosen["file"], "vram_gb": math.ceil(vram), "ctx": use_ctx, "args": args,
-             "desc": f"{repo.split('/')[1]} ({quant}, {weights:g} GB) added with kllm add. Unverified on kllm.",
+             "desc": f"{repo.split('/')[1]} ({quant}, {weights:g} GB) added with cllm add. Unverified on cllm.",
              "tags": _tags(repo.split("/")[1], ex)}
     if chosen["parts"] > 1:
         entry["file"] = chosen["file"]
@@ -418,7 +419,7 @@ def safetensors_dtype(repo, path, token=None):
 
 def diffusers_footprint(files, index, dtype_of=None):
     """fp16 footprint from file sizes: per component folder, the fp16-variant weights if the repo has
-    them, else the plain safetensors (or .bin), halved when stored as fp32 (kllm loads fp16).
+    them, else the plain safetensors (or .bin), halved when stored as fp32 (cllm loads fp16).
     -> (total GB, largest component GB, has_fp16_variant)."""
     comps, any_variant = {}, False
     for d in _comp_dirs(index):
@@ -448,7 +449,7 @@ def inspect_diffusers(repo, files, token, ctx, name_hint=None):
         raise InspectError("model_index.json is not valid JSON") from None
     cls = str(index.get("_class_name") or "")
     if _I2V.search(cls):
-        raise InspectError(f"{cls} needs an input image/video; kllm serves text-to-image and text-to-video "
+        raise InspectError(f"{cls} needs an input image/video; cllm serves text-to-image and text-to-video "
                            "(/v1/images/generations, /v1/videos/generations)")
     kind = "video" if _VIDEO.search(cls) else "image"
     total, largest, variant = diffusers_footprint(files, index, lambda p: safetensors_dtype(repo, p, token))
@@ -480,11 +481,11 @@ def inspect_diffusers(repo, files, token, ctx, name_hint=None):
     if not variant:
         opts["variant"] = None                           # no fp16 variant files: do not try
     if re.search(r"flux|wan|ltx|hunyuan|mochi|cogvideox-5b|sd3|stable-diffusion-3", low):
-        warn.append("this family is published for bf16; kllm runs fp16 on T4 (no bf16), which can produce "
+        warn.append("this family is published for bf16; cllm runs fp16 on T4 (no bf16), which can produce "
                     "black/NaN output on some models: verify before relying on it")
     nm = repo.split("/")[1]
     entry = {"runtime": "diffusers", "kind": kind, "hf": repo, "vram_gb": vram, "opts": opts,
-             "desc": f"{nm} ({cls}, ~{total:.1f} GB fp16, {how}) added with kllm add. Unverified on kllm.",
+             "desc": f"{nm} ({cls}, ~{total:.1f} GB fp16, {how}) added with cllm add. Unverified on cllm.",
              "tags": sorted({kind, "diffusers"}) + ["unverified"]}
     return {"runtime": "diffusers", "kind": kind, "repo": repo, "entry": entry, "pipeline": cls, "files": [],
             "chosen": None, "weights_gb": round(total, 1), "vram_gb": vram, "ctx": None, "placement": how,
@@ -502,7 +503,7 @@ def _suggest_gguf(repo, token):
 
 
 def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(), hw=("2xT4", 30, 2)):
-    """Everything `kllm add` and the panel need. -> dict with runtime, kind, entry (the models.yaml entry),
+    """Everything `cllm add` and the panel need. -> dict with runtime, kind, entry (the models.yaml entry),
     key (suggested/validated name), files (GGUF candidates with sizes), chosen, warnings, fits.
     `hw`: common.hardware() of the selected runtime; GGUF quant, context and fit are sized to it."""
     token = token or os.environ.get("HF_TOKEN") or None
@@ -520,7 +521,7 @@ def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(),
         sample = ", ".join(sorted(paths)[:6])
         sugg = _suggest_gguf(repo, token)
         raise InspectError(
-            f"{repo} is neither a GGUF repo nor a diffusers pipeline (files: {sample or 'none'}). kllm runs "
+            f"{repo} is neither a GGUF repo nor a diffusers pipeline (files: {sample or 'none'}). cllm runs "
             "GGUF models (llama.cpp text models) and diffusers pipelines (model_index.json: image/video). "
             + ("A transformers-format LLM must be converted to GGUF; GGUF versions on HF: " + ", ".join(sugg)
                if sugg else "A transformers-format LLM must be converted to GGUF: search the hub for '<name> GGUF'."))
@@ -560,7 +561,7 @@ def write_entry(key, entry, path, comment=None):
         raise InspectError(f"{path} is not valid YAML before the change: {e}") from None
     if key in models:
         raise InspectError(f"'{key}' already exists in models.yaml")
-    new = text.rstrip("\n") + "\n" + entry_yaml(key, entry, comment or f"added {time.strftime('%Y-%m-%d')} with kllm add")
+    new = text.rstrip("\n") + "\n" + entry_yaml(key, entry, comment or f"added {time.strftime('%Y-%m-%d')} with cllm add")
     try:
         got = (yaml.safe_load(new) or {})["models"][key]
     except (yaml.YAMLError, KeyError, TypeError) as e:

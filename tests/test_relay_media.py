@@ -94,9 +94,9 @@ def test_routed_by_model_to_the_right_backend(env):
     with client() as c:
         r = c.post("/v1/images/generations", json={"model": "img-test", "prompt": "a cat", "n": 1})
         assert r.status_code == 200 and r.json()["data"][0]["b64_json"] == "QQ=="
-        assert r.headers["x-kllm-backend"] == "kaggle:kg1"
+        assert r.headers["x-cllm-backend"] == "kaggle:kg1"
         r = c.post("/v1/videos/generations", json={"model": "vid-test", "prompt": "waves"})
-        assert r.status_code == 200 and r.headers["x-kllm-backend"] == "kaggle:kg2"
+        assert r.status_code == 200 and r.headers["x-cllm-backend"] == "kaggle:kg2"
     assert len(img.bodies) == 1 and len(vid.bodies) == 1
     assert img.paths == ["/v1/images/generations"] and vid.paths == ["/v1/videos/generations"]
     assert img.auth == ["Bearer key-kg1"]                    # backend key injected
@@ -177,7 +177,7 @@ def test_no_backend_and_autoscale_off_is_immediate_503(env):
     with client() as c:
         t0 = time.time()
         r = c.post("/v1/images/generations", json={"model": "img-test", "prompt": "x"})
-    assert r.status_code == 503 and r.json()["error"]["type"] == "no_backend" and "kllm up --model img-test" in r.json()["error"]["message"]
+    assert r.status_code == 503 and r.json()["error"]["type"] == "no_backend" and "cllm up --model img-test" in r.json()["error"]["message"]
     assert time.time() - t0 < 3
 
 
@@ -189,9 +189,9 @@ def test_model_resolution_errors(env):
         assert r.status_code == 400 and "video model" in r.json()["error"]["message"]
         r = c.post("/v1/images/generations", json={"model": "qwen3.6-35b-abliterated", "prompt": "x"})
         assert r.status_code == 400 and r.json()["error"]["type"] == "model_not_found"
-        # "kllm" / OpenAI aliases -> the running image model
+        # "cllm" / OpenAI aliases -> the running image model
         r = c.post("/v1/images/generations", json={"model": "dall-e-3", "prompt": "x"})
-        assert r.status_code == 200 and r.headers["x-kllm-backend"] == "kaggle:kg1"
+        assert r.status_code == 200 and r.headers["x-cllm-backend"] == "kaggle:kg1"
         r = c.post("/v1/images/generations", content=b"nope")
         assert r.status_code == 400
         register()                                            # nothing running, two image models: ask which
@@ -232,8 +232,8 @@ def test_chat_never_resolves_to_a_media_backend(env):
     img = env()
     register(("kg1", "img-test", img))
     reg = common.load_models()
-    assert scheduler.resolve_model("kllm", reg, "qwen3.6-35b-abliterated", ["img-test"]) == "qwen3.6-35b-abliterated"
-    assert scheduler.resolve_model("kllm", reg, "qwen3.6-35b-abliterated", ["img-test", "validate-3b"]) == "validate-3b"
+    assert scheduler.resolve_model("cllm", reg, "qwen3.6-35b-abliterated", ["img-test"]) == "qwen3.6-35b-abliterated"
+    assert scheduler.resolve_model("cllm", reg, "qwen3.6-35b-abliterated", ["img-test", "validate-3b"]) == "validate-3b"
     with client() as c:      # model-less /v1/models must not be answered by a diffusers kernel
         r = c.get("/v1/models")
         assert r.status_code == 200 and "qwen3.6-35b-abliterated" in {m["id"] for m in r.json()["data"]}

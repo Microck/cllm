@@ -30,7 +30,7 @@ jobs:
         run: python -m pytest -q --timeout=300
 
   # The package exactly as users get it: built wheel, fresh isolated venv (no dev deps, no global packages),
-  # then kllm serve and the everyday commands. Catches undeclared dependencies and packaging mistakes.
+  # then cllm serve and the everyday commands. Catches undeclared dependencies and packaging mistakes.
   package:
     strategy:
       fail-fast: false

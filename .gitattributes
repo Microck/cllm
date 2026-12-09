@@ -1,6 +1,6 @@
 * text=auto
 *.sh text eol=lf
-kllm text eol=lf
+cllm text eol=lf
 bin/* text eol=lf
 *.bat text eol=crlf
 *.gz binary

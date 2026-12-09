@@ -27,7 +27,7 @@ def test_mcp_initialize():
     assert "result" in resp
     res = resp["result"]
     assert res["protocolVersion"] == "2024-11-05"
-    assert res["serverInfo"]["name"] == "kllm-subagent-spawner"
+    assert res["serverInfo"]["name"] == "cllm-subagent-spawner"
     assert "tools" in res["capabilities"]
 
 
@@ -239,8 +239,8 @@ def test_mcp_http_batch_of_notifications_returns_empty_204():
 def test_mcp_config_snippet():
     cfg = get_mcp_config_snippet()
     assert "mcpServers" in cfg
-    assert "kllm-spawner" in cfg["mcpServers"]
-    server_info = cfg["mcpServers"]["kllm-spawner"]
+    assert "cllm-spawner" in cfg["mcpServers"]
+    server_info = cfg["mcpServers"]["cllm-spawner"]
     assert server_info["args"] == ["-m", "gateway.mcp_server"]
     assert "cwd" in server_info
     assert "PYTHONPATH" in server_info.get("env", {})
@@ -274,9 +274,9 @@ def test_mcp_resources_and_prompts_list():
     assert resp_prompt["result"] == {"prompts": []}
 
 
-def test_claude_kllm_harness_supported():
+def test_claude_cllm_harness_supported():
     fleet = FleetManager()
-    driver = fleet.get_driver("claude-kllm")
+    driver = fleet.get_driver("claude-cllm")
     assert driver is not None
 
 

@@ -1,6 +1,6 @@
-"""kllm helper nodes for Wan2.2-Animate replacement in multi-person footage.
+"""cllm helper nodes for Wan2.2-Animate replacement in multi-person footage.
 
-KllmPoseFromMask: run kijai's PoseAndFaceDetection, but take each frame's person box from a
+CllmPoseFromMask: run kijai's PoseAndFaceDetection, but take each frame's person box from a
 mask (SAM3 text-prompted track of e.g. "standing barber") instead of YOLO's single top hit.
 That makes the pose skeleton, face crops and the replacement mask provably the same person;
 stock YOLO picks the highest-confidence human per frame, which in a barber clip can be the
@@ -54,7 +54,7 @@ def mask_boxes(masks, pad=0.06):
     return [first if b is None else b for b in boxes]
 
 
-class KllmPoseFromMask:
+class CllmPoseFromMask:
     @classmethod
     def INPUT_TYPES(s):
         return {"required": {
@@ -69,7 +69,7 @@ class KllmPoseFromMask:
     RETURN_TYPES = ("POSEDATA", "IMAGE", "STRING")
     RETURN_NAMES = ("pose_data", "face_images", "boxes_json")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, model, images, masks, width, height, face_padding=0):
         import json
@@ -79,7 +79,7 @@ class KllmPoseFromMask:
         return (pose_data, faces, json.dumps([[float(v) for v in b[:4]] for b in boxes]))
 
 
-class KllmMaskStats:
+class CllmMaskStats:
     """Fraction of frames with a non-empty mask + mean coverage, surfaced in the log for QA."""
 
     @classmethod
@@ -88,20 +88,20 @@ class KllmMaskStats:
 
     RETURN_TYPES = ("MASK", "STRING")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, masks):
         cov = (masks > 0.5).float().mean(dim=(1, 2))
         s = "mask frames_nonempty=%.2f mean_cov=%.3f min_cov=%.3f max_cov=%.3f" % (
             (cov > 0.002).float().mean().item(), cov.mean().item(), cov.min().item(), cov.max().item())
-        print("[kllm] " + s, flush=True)
+        print("[cllm] " + s, flush=True)
         return (masks, s)
 
 
 _LIMBS = [(1, 2), (2, 3), (3, 4), (1, 5), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13), (1, 0), (8, 11)]
 
 
-class KllmCompleteMask:
+class CllmCompleteMask:
     """Union the SAM3 track with the selected person's skeleton: a head box (face keypoints expanded,
     mostly upward to leave room for hair/bun) plus thick limb capsules. Text masks like
     'man in blue shirt' segment the shirt only; anything outside the mask is copied from the plate,
@@ -117,7 +117,7 @@ class KllmCompleteMask:
 
     RETURN_TYPES = ("MASK", "STRING")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, masks, pose_data, head_up=1.4, head_side=0.9, limb_scale=0.5, min_score=0.3):
         import cv2
@@ -151,11 +151,11 @@ class KllmCompleteMask:
         res = torch.from_numpy(out.astype(np.float32))
         s = "complete-mask frames=%d with_head=%d mean_cov_before=%.3f after=%.3f" % (
             n, heads, (masks > 0.5).float().mean().item(), res.mean().item())
-        print("[kllm] " + s, flush=True)
+        print("[cllm] " + s, flush=True)
         return (res, s)
 
 
-class KllmSkirtMask:
+class CllmSkirtMask:
     """Widen the edit mask from the hips to below the ankles into a flared skirt region so a long garment
     (saree / lehenga / long dress) from the reference has room to be drawn. Without it the mask hugs the source
     person's trouser silhouette and Animate renders trousers (e22n/e25b). Uses the target's pose keypoints:
@@ -170,7 +170,7 @@ class KllmSkirtMask:
 
     RETURN_TYPES = ("MASK", "STRING")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, mask, pose_data, hip_scale=1.5, hem_scale=2.6, min_score=0.3):
         import cv2
@@ -203,11 +203,11 @@ class KllmSkirtMask:
             done += 1
         res = torch.from_numpy(out.astype(np.float32))
         s = "skirt-mask frames=%d/%d cov %.3f -> %.3f" % (done, n, (mask > 0.5).float().mean().item(), res.mean().item())
-        print("[kllm] " + s, flush=True)
+        print("[cllm] " + s, flush=True)
         return (res, s)
 
 
-class KllmHybridControl:
+class CllmHybridControl:
     """VACE control video for 'recreate': depth everywhere (locks the scene layout + camera + other people) but
     inside the target person's mask the depth is replaced by that person's pose skeleton, so their body shape,
     clothing and face come from the reference image + prompt instead of the source silhouette."""
@@ -219,7 +219,7 @@ class KllmHybridControl:
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, depth, pose, mask, feather=6):
         import torch.nn.functional as F
@@ -237,7 +237,7 @@ class KllmHybridControl:
         return (d * (1 - m) + p[..., :3] * m,)
 
 
-class KllmProtectOthers:
+class CllmProtectOthers:
     """Remove every *other* tracked person from the edit mask. `others_track` is a SAM3 track of generic
     'person' objects; objects whose masks overlap the target track by less than `iou_max` (mean IoU over frames)
     are other people (client, bystanders). Their pixels are subtracted from `mask`, except where the target's
@@ -251,7 +251,7 @@ class KllmProtectOthers:
 
     RETURN_TYPES = ("MASK", "STRING")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, mask, target_mask, others_track, iou_max=0.3, protect_grow=6):
         import torch.nn.functional as F
@@ -281,7 +281,7 @@ class KllmProtectOthers:
         protect = protect * (1 - tgt)
         out = mask * (1 - protect)
         s = "protect: others=%d target-like=%d cov %.3f -> %.3f" % (kept, dropped, mask.mean().item(), out.mean().item())
-        print("[kllm] " + s, flush=True)
+        print("[cllm] " + s, flush=True)
         return (out, s)
 
 
@@ -296,7 +296,7 @@ def _load_gguf_unet(unet_name, **_kw):
     return _gguf_mod().UnetLoaderGGUF().load_unet(unet_name)[0]
 
 
-class KllmUnetLoaderGGUF:
+class CllmUnetLoaderGGUF:
     """UnetLoaderGGUF that registers a reload factory (cached_patcher_init), which ComfyUI's native
     multi-GPU nodes (MultiGPU_WorkUnits CFG split) require to build per-device clones."""
 
@@ -307,7 +307,7 @@ class KllmUnetLoaderGGUF:
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "load"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def load(self, unet_name):
         m = _load_gguf_unet(unet_name)
@@ -315,7 +315,7 @@ class KllmUnetLoaderGGUF:
         return (m,)
 
 
-class KllmMaskBBoxCrop:
+class CllmMaskBBoxCrop:
     """Crop image[0] to the bbox of mask[0] (>0.5) expanded by `margin` x bbox size, rounded to multiples of 16.
     Lets an image editor see only the target person (e31d/e31e H8: Qwen edited the wrong person in the full frame)."""
     @classmethod
@@ -325,7 +325,7 @@ class KllmMaskBBoxCrop:
     RETURN_TYPES = ("IMAGE", "STRING")
     RETURN_NAMES = ("crop", "bbox")
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, image, mask, margin):
         import torch
@@ -345,7 +345,7 @@ class KllmMaskBBoxCrop:
         return (image[:1, y0:y0 + h, x0:x0 + w, :].clone(), "%d,%d,%d,%d" % (x0, y0, w, h))
 
 
-class KllmPasteCrop:
+class CllmPasteCrop:
     """Resize `src` to the bbox size, paste it into `dest` at the bbox, blended only inside `mask` (full-frame)."""
     @classmethod
     def INPUT_TYPES(s):
@@ -353,7 +353,7 @@ class KllmPasteCrop:
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "process"
-    CATEGORY = "kllm"
+    CATEGORY = "cllm"
 
     def process(self, dest, src, bbox, mask):
         import torch
@@ -369,4 +369,4 @@ class KllmPasteCrop:
         return (out,)
 
 
-NODE_CLASS_MAPPINGS = {"KllmMaskBBoxCrop": KllmMaskBBoxCrop, "KllmPasteCrop": KllmPasteCrop, "KllmPoseFromMask": KllmPoseFromMask, "KllmMaskStats": KllmMaskStats, "KllmUnetLoaderGGUF": KllmUnetLoaderGGUF, "KllmCompleteMask": KllmCompleteMask, "KllmProtectOthers": KllmProtectOthers, "KllmSkirtMask": KllmSkirtMask, "KllmHybridControl": KllmHybridControl}
+NODE_CLASS_MAPPINGS = {"CllmMaskBBoxCrop": CllmMaskBBoxCrop, "CllmPasteCrop": CllmPasteCrop, "CllmPoseFromMask": CllmPoseFromMask, "CllmMaskStats": CllmMaskStats, "CllmUnetLoaderGGUF": CllmUnetLoaderGGUF, "CllmCompleteMask": CllmCompleteMask, "CllmProtectOthers": CllmProtectOthers, "CllmSkirtMask": CllmSkirtMask, "CllmHybridControl": CllmHybridControl}

@@ -38,7 +38,7 @@ export async function mount(el, ctx) {
         </ol>
         <label><span>Kaggle API token or kaggle.json</span><input class="k-field k-wide" id="w-token" type="password" autocomplete="off" placeholder="KGAT_... or {&quot;username&quot;: ..., &quot;key&quot;: ...}"></label>
         <div class="k-drop" id="w-drop" tabindex="0" role="button" aria-label="Choose or drop kaggle.json">Drop <code>kaggle.json</code> here, or click to choose it<input type="file" id="w-file" accept=".json,application/json" hidden></div>
-        <p class="k-note">kllm checks the token with Kaggle, shows your username, and keeps it on this computer only. Each account gets about 30 free GPU hours a week.</p>
+        <p class="k-note">cllm checks the token with Kaggle, shows your username, and keeps it on this computer only. Each account gets about 30 free GPU hours a week.</p>
         <div><button class="k-btn k-primary" id="w-add">Add Kaggle</button><button class="k-btn" id="w-back" type="button">Back</button></div><div id="w-err"></div></div>`);
       const add = async (btn, token) => {
         const r = await act(btn, () => post("/admin/api/accounts/add", { provider: "kaggle", token: (token || "").trim() }));
@@ -61,7 +61,7 @@ export async function mount(el, ctx) {
       const r = await get("/admin/api/models");
       if (!r.ok) { render(box, errorBox(r.error)); return; }
       const ms = r.data.models.filter(m => m.kind === "chat" && !(m.problems || []).length).sort((a, b) => (b.verified - a.verified) || ((b.key === r.data.default_model) - (a.key === r.data.default_model)));
-      render(box, html`<p class="k-sec">Verified models are tested on two T4s. The default is used when a client asks for <code>kllm</code>.</p>
+      render(box, html`<p class="k-sec">Verified models are tested on two T4s. The default is used when a client asks for <code>cllm</code>.</p>
         <div style="margin-top:14px">${ms.slice(0, 8).map(m => html`<div class="k-row k-hov"><span class="k-glyph">${icon("chip")}</span><span class="k-t"><b>${m.key}${m.key === r.data.default_model ? html` <span class="k-badge">default</span>` : ""}</b>
           <small class="k-spec">${[m.ctx ? Math.round(m.ctx / 1024) + "K" : "", m.quant, m.vram_gb ? m.vram_gb + " GB" : "", m.verified ? "verified" : "unverified"].filter(Boolean).join(" · ")}</small></span>
           <button class="k-btn k-sm" data-launch="${m.key}">Launch</button></div>`)}</div>
@@ -72,7 +72,7 @@ export async function mount(el, ctx) {
         if (e.target.closest("[data-skip]")) { step = 3; paint(); }
       };
     } else if (step === 3) {
-      render(box, html`<p class="k-sec">Claude Code, opencode, Cursor and any OpenAI client can use kllm. The Connect page has the exact settings with your key filled in.</p>
+      render(box, html`<p class="k-sec">Claude Code, opencode, Cursor and any OpenAI client can use cllm. The Connect page has the exact settings with your key filled in.</p>
         <div class="k-acts"><a class="k-btn k-primary" href="#connect">Open Connect</a><button class="k-btn" data-next>Next</button></div>`);
       box.onclick = e => { if (e.target.closest("[data-next]")) { step = 4; paint(); } };
     } else {

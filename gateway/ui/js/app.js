@@ -33,7 +33,7 @@ export const shared = {
       // desktop notification when a new approval arrives (permission asked on the Inbox page)
       if (n > this.approvals && this.agents !== null && document.hidden && "Notification" in window && Notification.permission === "granted") {
         const top = a.data.approvals[0];
-        try { new Notification("kllm Agents needs you", { body: top ? `${top.worker_id || "Lead"}: ${top.summary}` : `${n} requests wait` }); } catch { /* not allowed here */ }
+        try { new Notification("cllm Agents needs you", { body: top ? `${top.worker_id || "Lead"}: ${top.summary}` : `${n} requests wait` }); } catch { /* not allowed here */ }
       }
       this.approvals = n;
     }
@@ -163,7 +163,7 @@ get("/admin/api/update").then(r => { if (r.ok && r.data && r.data.update_availab
 document.addEventListener("click", async e => {
   if (!e.target.closest("#k-upd") || !UPD) return;
   try { await navigator.clipboard.writeText(UPD.command); } catch (_) { /* clipboard blocked: the toast still shows it */ }
-  toast(`Update to ${UPD.latest}: run "${UPD.command}" (copied), then restart kllm serve.`);
+  toast(`Update to ${UPD.latest}: run "${UPD.command}" (copied), then restart cllm serve.`);
 });
 
 function paintSide(r = current.route || parse()) {
@@ -176,7 +176,7 @@ function paintSide(r = current.route || parse()) {
   const sup = shared.backends ? shared.backends.supervisor : null;
   const live = (shared.agents || []).filter(s => ["running", "needs_you", "queued", "waiting"].includes(s.status));
   render(side, html`
-    <div class="k-wm">${icon("mark", "k-mark")}<span>kllm${ws === "agents" ? html` <span class="k-wm-sub">Agents</span>` : ""}</span>
+    <div class="k-wm">${icon("mark", "k-mark")}<span>cllm${ws === "agents" ? html` <span class="k-wm-sub">Agents</span>` : ""}</span>
       <button class="k-icon-btn" id="k-collapse" aria-label="Hide sidebar" title="Hide sidebar (Ctrl \\)">${icon("panel")}</button></div>
     <div class="k-ws" role="tablist" aria-label="Workspace">
       <a href="${ws === "console" ? r.hash : store.last.console}" role="tab" aria-current="${ws === "console"}">Console</a>
@@ -193,7 +193,7 @@ function paintSide(r = current.route || parse()) {
     <div class="k-side-foot">
       ${sup == null ? html`<span><i class="k-dot"></i>checking supervisor</span>` : html`<span><i class="k-dot ${sup ? "k-ok" : "k-risk"}"></i>supervisor ${sup ? "running" : "stopped"}</span>`}
       <span class="k-mono">relay ${esc(location.host)}</span>
-      ${UPD && UPD.update_available ? html`<button class="k-upd" id="k-upd" type="button" title="Copy the update command">${icon("arrowdown")}kllm ${esc(UPD.latest)} is available</button>` : ""}</div>`);
+      ${UPD && UPD.update_available ? html`<button class="k-upd" id="k-upd" type="button" title="Copy the update command">${icon("arrowdown")}cllm ${esc(UPD.latest)} is available</button>` : ""}</div>`);
 }
 
 function setSide(v) {
@@ -273,7 +273,7 @@ export { openPalette };
 function stopAll() {
   const n = shared.backends ? shared.backends.backends.length + shared.backends.pending.length : 0;
   const s = sheet({
-    title: "Stop everything?", sub: n ? `${n} kernels stop and free their GPU quota. Clients wait or fail until something runs again.` : "Nothing is running. kllm still sends a stop to every account.",
+    title: "Stop everything?", sub: n ? `${n} kernels stop and free their GPU quota. Clients wait or fail until something runs again.` : "Nothing is running. cllm still sends a stop to every account.",
     body: html`<p class="k-sec">Autoscale may start kernels again when requests arrive. Turn it off on the Autoscale page to keep everything down.</p>`,
     foot: html`<button class="k-btn k-risk" data-stop>Stop everything</button><button class="k-btn k-push" data-close>Keep running</button>`,
   });

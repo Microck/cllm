@@ -90,19 +90,19 @@ def sessions(state):
 
 def test_kernel_runs_on_the_session_and_the_session_is_released_when_it_exits(fakes, tmp_path):
     k = kernel(tmp_path, "import os, sys\nprint('cwd', os.getcwd())\nopen(sys.argv[0] + '.ran', 'w').write('ok')\n")
-    rc = colab.run_session(colab.Session("kllm-colab-1", auth="adc", gpu="L4"), k.read_bytes())
+    rc = colab.run_session(colab.Session("cllm-colab-1", auth="adc", gpu="L4"), k.read_bytes())
     assert rc == 0
     # the rendered kernel was copied to the VM and executed there
-    assert (fakes / "vm" / "kllm" / "server_kernel.py.ran").read_text() == "ok"
+    assert (fakes / "vm" / "cllm" / "server_kernel.py.ran").read_text() == "ok"
     calls = (fakes / "calls").read_text().splitlines()
-    assert calls[0] == "new -s kllm-colab-1 --gpu L4"
-    assert calls[-1] == "stop -s kllm-colab-1"
+    assert calls[0] == "new -s cllm-colab-1 --gpu L4"
+    assert calls[-1] == "stop -s cllm-colab-1"
     assert sessions(fakes) == []
 
 
 def test_full_l4_pool_is_retried_until_capacity_frees(fakes, tmp_path):
     (fakes / "full").write_text("2")
-    rc = colab.run_session(colab.Session("kllm-colab-2"), kernel(tmp_path, "pass\n").read_bytes())
+    rc = colab.run_session(colab.Session("cllm-colab-2"), kernel(tmp_path, "pass\n").read_bytes())
     assert rc == 0
     news = [c for c in (fakes / "calls").read_text().splitlines() if c.startswith("new")]
     assert len(news) == 3
@@ -110,7 +110,7 @@ def test_full_l4_pool_is_retried_until_capacity_frees(fakes, tmp_path):
 
 def test_service_unavailable_is_retried(fakes, tmp_path):
     (fakes / "service_unavailable").touch()
-    rc = colab.run_session(colab.Session("kllm-colab-service-unavailable"),
+    rc = colab.run_session(colab.Session("cllm-colab-service-unavailable"),
                            kernel(tmp_path, "pass\n").read_bytes())
     assert rc == 0
     news = [c for c in (fakes / "calls").read_text().splitlines() if c.startswith("new")]
@@ -119,7 +119,7 @@ def test_service_unavailable_is_retried(fakes, tmp_path):
 
 def test_a_refused_entitlement_fails_at_once(fakes, tmp_path):
     (fakes / "denied").touch()
-    rc = colab.run_session(colab.Session("kllm-colab-3"), kernel(tmp_path, "pass\n").read_bytes())
+    rc = colab.run_session(colab.Session("cllm-colab-3"), kernel(tmp_path, "pass\n").read_bytes())
     assert rc == 1
     news = [c for c in (fakes / "calls").read_text().splitlines() if c.startswith("new")]
     assert len(news) == 1
@@ -129,7 +129,7 @@ def test_detached_start_status_and_stop(fakes, tmp_path):
     k = kernel(tmp_path, "import time\ntime.sleep(60)\n")
     ok, msg, record = colab.start({"name": "colab", "provider": "colab"}, k, tmp_path / "runner.log")
     assert ok, msg
-    assert record["kernel_ref"].startswith("kllm-colab-")
+    assert record["kernel_ref"].startswith("cllm-colab-")
     assert wait_for(lambda: colab.status({"name": "colab"}, record) == "RUNNING")
     colab.stop({"name": "colab"}, record)
     assert wait_for(lambda: colab.status({"name": "colab"}, record) == "COMPLETE")
@@ -147,10 +147,10 @@ def test_a_runner_that_never_got_an_l4_is_queued_then_complete(fakes, tmp_path):
 
 
 def test_session_listing_is_shared_across_status_checks(fakes):
-    (fakes / "sessions").write_text("kllm-colab-one\n")
+    (fakes / "sessions").write_text("cllm-colab-one\n")
     colab._session_cache.clear()
-    assert colab.status({"name": "colab"}, {"kernel_ref": "kllm-colab-one", "colab_pid": 999999}) == "RUNNING"
-    assert colab.status({"name": "colab"}, {"kernel_ref": "kllm-colab-two", "colab_pid": 999998}) == "COMPLETE"
+    assert colab.status({"name": "colab"}, {"kernel_ref": "cllm-colab-one", "colab_pid": 999999}) == "RUNNING"
+    assert colab.status({"name": "colab"}, {"kernel_ref": "cllm-colab-two", "colab_pid": 999998}) == "COMPLETE"
     calls = (fakes / "calls").read_text().splitlines()
     assert sum(call == "sessions" for call in calls) == 1
 
@@ -164,7 +164,7 @@ def test_runner_uses_the_source_snapshot_taken_before_capacity_wait(fakes, tmp_p
     assert wait_for(lambda: (fakes / "calls").exists() and "new " in (fakes / "calls").read_text())
     source.write_text("REPLACED = True\n")
     (fakes / "hold").unlink()
-    delivered = fakes / "vm" / "kllm" / "server_kernel.py"
+    delivered = fakes / "vm" / "cllm" / "server_kernel.py"
     assert wait_for(delivered.exists)
     assert delivered.read_text() == "ORIGINAL = True\n"
     colab.stop({"name": "colab"}, record)
@@ -191,7 +191,7 @@ def test_stopping_a_launch_that_never_got_a_session_names_no_session(fakes):
 
 def test_orchestrator_launches_and_stops_a_colab_account(fakes, tmp_path, monkeypatch):
     """The provider boundary end to end: a `provider: colab` account gets the shared kernel rendered for /content,
-    its launch record names the Colab session, and `kllm down` releases exactly that session."""
+    its launch record names the Colab session, and `cllm down` releases exactly that session."""
     from gateway import common, orchestrator as orch
     monkeypatch.setenv("FAKE_SSH_COPY_ONLY", "1")
     common.CONFIG_FILE.write_text(
@@ -200,12 +200,12 @@ def test_orchestrator_launches_and_stops_a_colab_account(fakes, tmp_path, monkey
         "ntfy_server: http://127.0.0.1:9\n", encoding="utf-8")       # closed port: rendezvous fails fast, offline
     common.write_state({"backends": [], "pending": {}})
     pending = orch.launch(account="colab", wait=False, log=lambda *a: None)
-    assert pending["kernel_ref"].startswith("kllm-colab-") and pending["colab_pid"]
-    delivered = fakes / "vm" / "kllm" / "server_kernel.py"
+    assert pending["kernel_ref"].startswith("cllm-colab-") and pending["colab_pid"]
+    delivered = fakes / "vm" / "cllm" / "server_kernel.py"
     assert wait_for(delivered.exists)
     assert wait_for(lambda: sessions(fakes) == [pending["kernel_ref"]])
     src = delivered.read_text()
-    assert '"workdir": "/content/kllm"' in src and "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF" in src
+    assert '"workdir": "/content/cllm"' in src and "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF" in src
     assert orch.kernel_status(common.load_config(), pending) == "RUNNING"
     orch.stop("colab", log=lambda *a: None)
     assert wait_for(lambda: sessions(fakes) == [])

@@ -1,8 +1,8 @@
-"""Compact ANSI startup banner for `kllm serve`.
+"""Compact ANSI startup banner for `cllm serve`.
 
 Geometry and colours come from docs/assets/banner.svg and docs/assets/favicon.svg:
 a #0a0a0a squircle, a #ededed pill, a #8cc8ff rounded outline and the lowercase
-`kllm` wordmark. Each cell is a half block (▀): the foreground paints the upper
+`cllm` wordmark. Each cell is a half block (▀): the foreground paints the upper
 half, the background the lower half, so one terminal row carries two sub-pixels.
 """
 import os
@@ -18,11 +18,11 @@ ICON_W = 7
 GAP = 2
 
 _LETTERS = {
-    "k": ["#..#", "##.#", "##..", "##.#", "#..#"],
+    "c": [".###", "#...", "#...", "#...", ".###"],
     "l": ["#..", "#..", "#..", "#..", "###"],
     "m": ["#..#", "####", "####", "#..#", "#..#"],
 }
-_WORD = [" ".join(_LETTERS[ch][i] for ch in "kllm") for i in range(ROWS)]
+_WORD = [" ".join(_LETTERS[ch][i] for ch in "cllm") for i in range(ROWS)]
 WIDTH = 1 + ICON_W + GAP + len(_WORD[0]) + 1
 
 # (upper half, lower half) for each of the 7 icon columns, top row first.
@@ -53,7 +53,7 @@ def _art_line(row):
 def _version():
     try:
         from importlib.metadata import version
-        return version("kllm-gateway")
+        return version("cllm-gateway")
     except Exception:
         return "dev"
 
@@ -76,10 +76,10 @@ def print_banner(subtitle=None, stream=None):
     """Print the banner only for a human at a terminal.
 
     Skipped for redirected output (background starts, service logs, smoke tests)
-    and when KLLM_BANNER=0 is set.
+    and when CLLM_BANNER=0 is set.
     """
     stream = stream or sys.stdout
-    if not stream.isatty() or os.environ.get("KLLM_BANNER") == "0":
+    if not stream.isatty() or os.environ.get("CLLM_BANNER") == "0":
         return
     # Windows consoles default to cp1252, which cannot encode the block glyphs.
     if hasattr(stream, "reconfigure"):

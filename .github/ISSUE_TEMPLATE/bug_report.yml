@@ -7,20 +7,20 @@ body:
     attributes:
       label: What happened?
       description: What you ran, what you expected, what you got instead.
-      placeholder: "I ran `kllm up` and ..."
+      placeholder: "I ran `cllm up` and ..."
     validations:
       required: true
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `kllm doctor`
+      label: Output of `cllm doctor`
       description: Remove tokens, keys and tunnel URLs before pasting.
       render: text
   - type: input
     id: version
     attributes:
-      label: kllm version
-      placeholder: "pip show kllm-gateway"
+      label: cllm version
+      placeholder: "pip show cllm-gateway"
     validations:
       required: true
   - type: dropdown

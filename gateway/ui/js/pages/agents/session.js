@@ -7,7 +7,7 @@ import { html, render, raw, $, $$, icon, esc, md, dur, clock, when, num, sheet, 
 import { stream } from "../../live.js";
 import { statusBadge } from "./board.js";
 
-const LINE_TYPES = new Set(["peer", "kllm_action", "auto_applied", "guardrail", "checkpoint", "verify", "approval_resolved"]);
+const LINE_TYPES = new Set(["peer", "cllm_action", "auto_applied", "guardrail", "checkpoint", "verify", "approval_resolved"]);
 
 export async function mount(el, ctx) {
   const sid = ctx.route.parts[2];
@@ -65,7 +65,7 @@ export async function mount(el, ctx) {
           <button class="k-btn k-sm k-risk" data-ctl="stop">Stop</button>` : ""}
         <button class="k-icon-btn" data-more aria-label="More" title="More">${icon("dots")}</button></div>`);
     if (s.permission_mode === "skip" && running) {
-      const k = "kllm.skipNote." + s.id;
+      const k = "cllm.skipNote." + s.id;
       try { if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); toast("Permissions skipped: agents act without asking. Never-touch paths and the delete breaker still apply, and every change has a checkpoint."); } } catch { /* private window */ }
     }
     const to = $("#ss-to", el), cur = to.value;
@@ -102,7 +102,7 @@ export async function mount(el, ctx) {
     for (const ev of events) {
       const d = ev.data, w = ev.worker;
       // a turn ends with its message, or with an error or the worker going quiet (a crash leaves no message)
-      if (w && turn[w] && ((ev.type === "message" && d.from === "kllm") || (ev.type === "status" && ["idle", "paused", "stopped", "failed", "done", "moved"].includes(d.status)))) close(w, ev.at);
+      if (w && turn[w] && ((ev.type === "message" && d.from === "cllm") || (ev.type === "status" && ["idle", "paused", "stopped", "failed", "done", "moved"].includes(d.status)))) close(w, ev.at);
       switch (ev.type) {
         case "thought_chunk": { const t = open(w); if (!t.thought) t.tStart = ev.at; t.thought += d.text; t.tEnd = ev.at; break; }
         case "tool_call": open(w).tools.push({ id: d.id, title: d.title || d.kind, kind: d.kind, status: d.status, paths: d.paths, out: "" }); break;
@@ -110,7 +110,7 @@ export async function mount(el, ctx) {
         case "tool_output": { const t = turn[w]; const tl = t && t.tools.find(x => x.id === d.id); if (tl) tl.out = d.text; break; }
         case "message":
           if (d.from === "you") items.push({ kind: "you", text: d.text, to: d.to, mode: d.mode, at: ev.at });
-          else if (d.from === "kllm" || !w) items.push({ kind: "line", icon: d.error ? "x" : "info", cls: d.error ? "k-risk-t" : "", text: d.text, at: ev.at });
+          else if (d.from === "cllm" || !w) items.push({ kind: "line", icon: d.error ? "x" : "info", cls: d.error ? "k-risk-t" : "", text: d.text, at: ev.at });
           else { const t = open(w); t.text = d.text; t.at = ev.at; t.done = true; items.push(t); delete turn[w]; delete live.text[w]; }
           break;
         case "plan": items.push({ kind: "plan", w, steps: d.steps, at: ev.at }); break;
@@ -138,14 +138,14 @@ export async function mount(el, ctx) {
     const d = it.d;
     const t = {
       peer: () => d.text,
-      kllm_action: () => html`${it.w === "L" ? "Lead" : it.w || "A worker"} ${d.allowed ? "ran" : "was refused"} <code>${d.action}</code>${d.via === "api" ? " on the admin API" : ""}`,
+      cllm_action: () => html`${it.w === "L" ? "Lead" : it.w || "A worker"} ${d.allowed ? "ran" : "was refused"} <code>${d.action}</code>${d.via === "api" ? " on the admin API" : ""}`,
       auto_applied: () => html`${it.w} edited outside its part: ${d.files.join(", ")} ${d.undo_to ? html`<button class="k-link" data-restore="${d.undo_to}">Undo to checkpoint</button>` : ""}`,
       guardrail: () => html`<span class="k-risk-t">Guardrail: ${d.refused ? `refused ${d.refused}` : `reverted ${(d.reverted || []).join(", ")}`} (${d.why})</span>`,
       checkpoint: () => d.restored ? `Restored ${d.label}.` : `Checkpoint ${d.n}: ${(d.files || []).length} ${d.files && d.files.length === 1 ? "file" : "files"} (${(d.files || []).slice(0, 4).join(", ")}${(d.files || []).length > 4 ? ", ..." : ""})`,
       verify: () => html`Verification <code>${d.command}</code> ${d.code === 0 ? html`<span class="k-ok-t">passed</span>` : html`<span class="k-risk-t">failed (${d.code})</span>`}`,
       approval_resolved: () => `${d.by === "you" ? "You" : d.by} ${d.decision === "accept" ? "accepted" : d.decision === "reject" ? "rejected" : "handed to the lead"} a request from ${it.w || "the lead"}.`,
     }[it.type];
-    return html`<div class="k-evline">${icon(it.type === "guardrail" ? "shield" : it.type === "checkpoint" ? "branch" : it.type === "kllm_action" ? "term" : "info")}<span>${t ? t() : it.type}</span><em>${clock(it.at)}</em></div>`;
+    return html`<div class="k-evline">${icon(it.type === "guardrail" ? "shield" : it.type === "checkpoint" ? "branch" : it.type === "cllm_action" ? "term" : "info")}<span>${t ? t() : it.type}</span><em>${clock(it.at)}</em></div>`;
   };
   const turnHtml = it => {
     const w = worker(it.w), thoughtS = it.tStart && it.tEnd ? Math.max(1, Math.round(it.tEnd - it.tStart)) : null;
@@ -203,15 +203,15 @@ export async function mount(el, ctx) {
 
   // ---- composer ----
   let mode = "next_turn";
-  // / commands: kllm's own (act on the session) plus the ones the recipient's harness advertised over ACP. Harness
+  // / commands: cllm's own (act on the session) plus the ones the recipient's harness advertised over ACP. Harness
   // commands go to that one agent as its message; with several harnesses, pick the agent first to see its commands.
-  const KLLM_CMDS = [["stop", "Stop every worker", () => confirmStop()], ["pause", "Pause after the current turns", () => ctl("pause")],
+  const CLLM_CMDS = [["stop", "Stop every worker", () => confirmStop()], ["pause", "Pause after the current turns", () => ctl("pause")],
     ["resume", "Resume paused workers", () => ctl("resume")], ["changes", "Review the changes", () => inspector("changes")],
     ["map", "Show who works on what", () => inspector("map")], ["trace", "Show the timeline of turns and tools", () => inspector("trace")]];
   const recipient = () => { const v = $("#ss-to", el).value; return v === "lead" ? s.workers.find(w => w.role === "lead") : s.workers.find(w => w.id === v); };
   const slashItems = q => {
     const w = recipient(), hc = w ? (w.command_info && w.command_info.length ? w.command_info : (w.commands || []).map(n => ({ name: n, description: "" }))) : [];
-    const k = KLLM_CMDS.filter(c => c[0].startsWith(q)).map(c => ({ name: c[0], description: c[1], kllm: true }));
+    const k = CLLM_CMDS.filter(c => c[0].startsWith(q)).map(c => ({ name: c[0], description: c[1], cllm: true }));
     const h = hc.filter(c => c.name.startsWith(q)).map(c => ({ name: c.name, description: c.description || `${w.harness} command`, who: w.id }));
     return [...k, ...h];
   };
@@ -224,12 +224,12 @@ export async function mount(el, ctx) {
     if (!items.length) return;
     slashSel = Math.min(slashSel, items.length - 1);
     const w = recipient();
-    render(box, html`${items.some(i => i.kllm) ? html`<span>kllm</span>` : ""}${items.filter(i => i.kllm).map(i => html`<button type="button" role="option" data-slash="${i.name}" aria-selected="${items.indexOf(i) === slashSel}"><b>/${i.name}</b><small>${i.description}</small></button>`)}
-      ${items.some(i => !i.kllm) ? html`<span>${w ? `${w.id} in ${w.harness}` : "Agent"}</span>` : ""}${items.filter(i => !i.kllm).map(i => html`<button type="button" role="option" data-slash="${i.name}" data-harness="1" aria-selected="${items.indexOf(i) === slashSel}"><b>/${i.name}</b><small>${i.description}</small></button>`)}
-      ${!items.some(i => !i.kllm) && w ? html`<p class="k-note">${w.harness} has not listed commands${w.driver === "acp" ? " yet" : " (it runs without ACP)"}.</p>` : ""}`);
+    render(box, html`${items.some(i => i.cllm) ? html`<span>cllm</span>` : ""}${items.filter(i => i.cllm).map(i => html`<button type="button" role="option" data-slash="${i.name}" aria-selected="${items.indexOf(i) === slashSel}"><b>/${i.name}</b><small>${i.description}</small></button>`)}
+      ${items.some(i => !i.cllm) ? html`<span>${w ? `${w.id} in ${w.harness}` : "Agent"}</span>` : ""}${items.filter(i => !i.cllm).map(i => html`<button type="button" role="option" data-slash="${i.name}" data-harness="1" aria-selected="${items.indexOf(i) === slashSel}"><b>/${i.name}</b><small>${i.description}</small></button>`)}
+      ${!items.some(i => !i.cllm) && w ? html`<p class="k-note">${w.harness} has not listed commands${w.driver === "acp" ? " yet" : " (it runs without ACP)"}.</p>` : ""}`);
   };
   const runSlash = (name, harness) => {
-    const c = !harness && KLLM_CMDS.find(x => x[0] === name);
+    const c = !harness && CLLM_CMDS.find(x => x[0] === name);
     $("#ss-slash", el).hidden = true;
     if (c) { $("#ss-in", el).value = ""; autosize(); c[2](); return; }
     $("#ss-in", el).value = "/" + name + " "; autosize(); $("#ss-in", el).focus();
@@ -240,7 +240,7 @@ export async function mount(el, ctx) {
   const send = async () => {
     const text = $("#ss-in", el).value.trim();
     if (!text) return;
-    const kc = text.match(/^\/(\w+)$/) && KLLM_CMDS.find(x => x[0] === text.slice(1));
+    const kc = text.match(/^\/(\w+)$/) && CLLM_CMDS.find(x => x[0] === text.slice(1));
     if (kc) { runSlash(kc[0], false); return; }
     const r = await act($("[type=submit]", $("#ss-form", el)), () => post(`/admin/api/agents/sessions/${sid}/message`, { to: $("#ss-to", el).value, text, mode }), { quiet: true });
     if (r.ok) { $("#ss-in", el).value = ""; autosize(); }
@@ -287,7 +287,7 @@ export async function mount(el, ctx) {
   const permSheet = () => {
     const to = s.permission_mode === "skip" ? "ask" : "skip";
     const sh = sheet({ title: to === "skip" ? "Skip permissions?" : "Ask before risky changes?",
-      sub: to === "skip" ? "Agents act without asking. Waiting tool requests are approved now. kllm still refuses never-touch paths and the delete breaker." : "Permission requests from the harness wait in your Inbox from the next request on.",
+      sub: to === "skip" ? "Agents act without asking. Waiting tool requests are approved now. cllm still refuses never-touch paths and the delete breaker." : "Permission requests from the harness wait in your Inbox from the next request on.",
       body: html`<p class="k-sec">${to === "skip" ? "Every change keeps a checkpoint you can undo." : "Workers that run without ACP cannot ask; stop them first."}</p>`,
       foot: html`<button class="k-btn ${to === "skip" ? "k-risk" : "k-primary"}" data-yes>${to === "skip" ? "Skip permissions" : "Ask first"}</button><button class="k-btn k-push" data-close>Cancel</button>` });
     $("[data-yes]", sh.el).onclick = async e => { const r = await act(e.currentTarget, () => post(`/admin/api/agents/sessions/${sid}/permission`, { mode: to })); if (r.ok) { sh.close(); loadSession(); } };
@@ -397,7 +397,7 @@ export async function mount(el, ctx) {
         render(box, fs.length ? html`${r.data.conflicts.length ? html`<div class="k-banner k-warn"><i class="k-dot"></i><span>More than one worker edited ${r.data.conflicts.join(", ")}.</span></div>` : ""}
           <table class="k-table" style="margin-top:8px"><thead><tr><th>File</th><th>By</th><th class="k-r">Added</th><th class="k-r">Removed</th></tr></thead><tbody>${fs.map(f => html`<tr class="k-click" data-file="${f.file}"><td class="k-mono">${f.file}</td><td>${f.owners.join(", ")}</td><td class="k-r k-ok-t">${f.added == null ? "binary" : "+" + f.added}</td><td class="k-r k-risk-t">${f.removed == null ? "" : "-" + f.removed}</td></tr>`)}</tbody></table>
           <div class="k-apply k-raised"><b>Apply ${fs.length} ${fs.length === 1 ? "file" : "files"}</b>${running ? html`<p class="k-note k-wait-t">A worker is still running: pause or stop the session first.</p>` : ""}
-            <div class="k-form" style="margin-top:10px"><label><span>Branch</span><input class="k-field" id="ap-branch" value="kllm/${s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32)}"></label>
+            <div class="k-form" style="margin-top:10px"><label><span>Branch</span><input class="k-field" id="ap-branch" value="cllm/${s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32)}"></label>
             <label><span>Commit message</span><input class="k-field" id="ap-msg" value="${s.title}"></label></div>
             <div class="k-acts" style="margin-top:12px"><button class="k-btn k-primary k-sm" data-apply="new_branch">Apply to the new branch</button><button class="k-btn k-sm" data-apply="commit">Commit on the current branch</button></div>
             <p class="k-note">Applying removes the worktree. The checkpoints stay until you delete the session.</p></div>`
@@ -408,7 +408,7 @@ export async function mount(el, ctx) {
         const r = await get(`/admin/api/agents/sessions/${sid}/checkpoints`);
         if (!r.ok) { render(box, errorBox(r.error)); return; }
         const cps = r.data.checkpoints.slice().reverse();
-        render(box, cps.length ? html`<p class="k-note">Before each change kllm saves the worktree. Restore puts it back in place; Fork starts a new session from it.</p>
+        render(box, cps.length ? html`<p class="k-note">Before each change cllm saves the worktree. Restore puts it back in place; Fork starts a new session from it.</p>
           ${cps.map(c => html`<div class="k-row k-hov"><span class="k-glyph">${c.n}</span><span class="k-t"><b>${c.label}</b><small>${clock(c.at)} · ${(c.files || []).length} files · <span class="k-mono">${(c.commit_sha || "").slice(0, 10)}</span></small></span>
             <span class="k-row-acts" style="opacity:1">${s.worktree_path ? html`<button class="k-btn k-xs" data-rc="${c.id}">Restore</button>` : ""}<button class="k-btn k-xs" data-fork="${c.id}">Fork</button></span></div>`)}`
           : empty("No checkpoints.", "This session runs without a worktree.", ""));

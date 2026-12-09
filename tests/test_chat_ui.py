@@ -1,4 +1,4 @@
-"""The vendored llama.cpp chat UI on /chat-ui/: kllm answers its router-mode calls from the relay's own state."""
+"""The vendored llama.cpp chat UI on /chat-ui/: cllm answers its router-mode calls from the relay's own state."""
 import json
 from types import SimpleNamespace
 
@@ -76,7 +76,7 @@ def test_a_loaded_backend_the_registry_dropped_is_still_listed_and_usable():
 
 
 def test_a_backend_with_its_own_web_ui_turned_off_still_lists_the_model(monkeypatch):
-    """kllm starts llama-server headless, so its /props answers ui:false, and the vendored picker reads that
+    """cllm starts llama-server headless, so its /props answers ui:false, and the vendored picker reads that
     as "hide this model": proxying it verbatim dropped the running model from the list and left "Loaded
     models" empty while /v1/models called it loaded (2026-11-27)."""
     asked = {}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lint the kllm UI against the brand kit (docs/redesign/BRAND_KIT.md).
+"""Lint the cllm UI against the brand kit (docs/redesign/BRAND_KIT.md).
 
 Usage:  python scripts/ui_lint.py gateway/ui
 Exit code 0 when clean, 1 when any problem is found.
@@ -19,7 +19,7 @@ RULES = [
     ("backdrop blur", re.compile(r"backdrop-filter"), None),
     ("bounce or elastic easing", re.compile(r"cubic-bezier\([^)]*-\d|cubic-bezier\([^)]*,\s*1\.[1-9]|bounce|elastic", re.I), "css-like"),
     ("transition on a layout property", re.compile(r"transition[^;{}]*\b(width|height|margin|padding|top|left)\b"), None),
-    ("CDN load (kllm runs offline)", re.compile(r"https?://(fonts\.googleapis|fonts\.gstatic|cdn\.|unpkg\.|cdnjs\.)"), None),
+    ("CDN load (cllm runs offline)", re.compile(r"https?://(fonts\.googleapis|fonts\.gstatic|cdn\.|unpkg\.|cdnjs\.)"), None),
     ("literal colour outside tokens.css", re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d"), "css-like"),
     ("generic button label", re.compile(r">\s*(Submit|OK|Click here)\s*<"), None),
     ("ALL CAPS heading", re.compile(r"<h[1-6][^>]*>[^<a-z]{6,}</h[1-6]>"), None),

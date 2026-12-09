@@ -91,8 +91,8 @@ def test_run_executes_cli_with_account_env(home, monkeypatch):
     j = make_json(home / "k.json", user="carol", key="kk")
     monkeypatch.setattr(common, "load_config", lambda: {
         "kaggle_bin": str(fake), "accounts": [{"name": "kg1", "user": "carol", "kaggle_json": str(j)}]})
-    rc, out = kaggle.run("kg1", "kernels", "status", "carol/kllm-server")
-    assert rc == 0 and "user=carol key=kk args=kernels status carol/kllm-server" in out
+    rc, out = kaggle.run("kg1", "kernels", "status", "carol/cllm-server")
+    assert rc == 0 and "user=carol key=kk args=kernels status carol/cllm-server" in out
     rc, out = kaggle.run("kg7", "kernels", "list")       # unknown account, no wrapper
     assert rc == 127 and "no credentials" in out
     with pytest.raises(RuntimeError):

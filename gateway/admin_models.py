@@ -32,7 +32,7 @@ def make_router(refresh_litellm=lambda: None):
             return JSONResponse({"ok": False, "msg": str(e)}, status_code=400)
         out = {k: res[k] for k in ("runtime", "kind", "repo", "key", "entry", "files", "chosen",
                                    "weights_gb", "vram_gb", "ctx", "warnings", "fits")}
-        # every chat model kllm ships is abliterated; flag one that is not so the panel can say so
+        # every chat model cllm ships is abliterated; flag one that is not so the panel can say so
         out["abliterated"] = res["kind"] != "chat" or any(
             "abliterat" in str(x).lower() for x in (res["repo"], res.get("chosen"), res["key"]))
         return {"ok": True, **out}

@@ -1,4 +1,4 @@
-"""kllm-hub: Lightweight Low-Latency Userspace Binary Packet Switch.
+"""cllm-hub: Lightweight Low-Latency Userspace Binary Packet Switch.
 
 Designed to run on a free-tier GCP e2-micro instance (us-central1) or local coordinator.
 Routes pipeline activation frames stage-by-stage across Kaggle nodes over persistent WebSockets.
@@ -20,7 +20,7 @@ from .protocol import (
     unpack_activation_frame,
 )
 
-logger = logging.getLogger("kllm.hub")
+logger = logging.getLogger("cllm.hub")
 router = APIRouter(prefix="/swarm", tags=["swarm"])
 
 

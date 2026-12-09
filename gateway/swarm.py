@@ -1,4 +1,4 @@
-"""kllm-swarm wire protocol re-export for backwards compatibility.
+"""cllm-swarm wire protocol re-export for backwards compatibility.
 The actual implementation is modularized in `swarm.protocol`.
 """
 

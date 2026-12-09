@@ -47,7 +47,7 @@ def test_pump_survives_silence_longer_than_poll(monkeypatch):
     assert meter.saw_end, "terminal event was never delivered"
     assert b"ended the response early" not in out
     assert b"message_stop" in out
-    assert out.count(b": kllm: prefilling") >= 8          # keep-alive comments flowed while silent
+    assert out.count(b": cllm: prefilling") >= 8          # keep-alive comments flowed while silent
 
 
 def test_pump_no_silence_still_works(monkeypatch):

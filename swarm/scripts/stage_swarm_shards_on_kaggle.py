@@ -21,9 +21,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from gateway import common, kaggle
 try:
-    from swarm.scripts.kllm_slice_gguf import plan_slice
+    from swarm.scripts.cllm_slice_gguf import plan_slice
 except ImportError:
-    from scripts.kllm_slice_gguf import plan_slice
+    from scripts.cllm_slice_gguf import plan_slice
 
 BUILDER_SCRIPT_TMPL = r'''#!/usr/bin/env python3
 import os, sys, json, time, urllib.request, subprocess
@@ -44,7 +44,7 @@ os.makedirs(work_dir, exist_ok=True)
 
 # Write dataset metadata for Kaggle Datasets API
 meta = {
-    "title": f"kllm {MODEL_KEY} Shard {STAGE_IDX:02d}",
+    "title": f"cllm {MODEL_KEY} Shard {STAGE_IDX:02d}",
     "id": f"{USER}/{DATASET_SLUG}",
     "licenses": [{"name": "other"}]
 }
@@ -108,10 +108,10 @@ def stage_shards(model_key: str = "qwen3-235b-swarm", total_stages: int | None =
         )
         (stage_dir / "server_kernel.py").write_text(script, encoding="utf-8")
 
-        slug = f"kllm-builder-{stage['dataset_slug']}"
+        slug = f"cllm-builder-{stage['dataset_slug']}"
         meta = {
             "id": f"{user}/{slug}",
-            "title": f"kllm Builder {stage['dataset_slug']}",
+            "title": f"cllm Builder {stage['dataset_slug']}",
             "code_file": "server_kernel.py",
             "language": "python",
             "kernel_type": "script",

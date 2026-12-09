@@ -25,7 +25,7 @@ def fake_pypi(monkeypatch, releases, calls=None):
 def root(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "ROOT", tmp_path)
     monkeypatch.setattr(updates, "current_version", lambda: "0.3.1")
-    monkeypatch.delenv("KLLM_NO_UPDATE_CHECK", raising=False)
+    monkeypatch.delenv("CLLM_NO_UPDATE_CHECK", raising=False)
     return tmp_path
 
 
@@ -46,7 +46,7 @@ def test_status_caches_for_a_day(root, monkeypatch):
     assert s["update_available"] and s["latest"] == "0.3.2" and s["current"] == "0.3.1"
     updates.status()
     assert len(calls) == 1                                        # second call served from the cache
-    assert updates.notice() == "kllm 0.3.2 is available (you have 0.3.1). Update: kllm update"
+    assert updates.notice() == "cllm 0.3.2 is available (you have 0.3.1). Update: cllm update"
 
 
 def test_offline_is_quiet(root, monkeypatch):
@@ -58,16 +58,16 @@ def test_offline_is_quiet(root, monkeypatch):
 
 
 def test_opt_out(root, monkeypatch):
-    monkeypatch.setenv("KLLM_NO_UPDATE_CHECK", "1")
+    monkeypatch.setenv("CLLM_NO_UPDATE_CHECK", "1")
     assert not updates.enabled({}) and updates.notice({}) is None
-    monkeypatch.delenv("KLLM_NO_UPDATE_CHECK")
+    monkeypatch.delenv("CLLM_NO_UPDATE_CHECK")
     assert not updates.enabled({"update_check": False}) and updates.enabled({})
 
 
 @pytest.mark.parametrize("exe,method,first", [
-    ("/home/a/.local/share/uv/tools/kllm-gateway/bin/python", "uv", "uv"),
-    ("C:/Users/a/AppData/Roaming/uv/tools/kllm-gateway/Scripts/python.exe", "uv", "uv"),
-    ("/home/a/.local/pipx/venvs/kllm-gateway/bin/python", "pipx", "pipx"),
+    ("/home/a/.local/share/uv/tools/cllm-gateway/bin/python", "uv", "uv"),
+    ("C:/Users/a/AppData/Roaming/uv/tools/cllm-gateway/Scripts/python.exe", "uv", "uv"),
+    ("/home/a/.local/pipx/venvs/cllm-gateway/bin/python", "pipx", "pipx"),
     ("/usr/bin/python3", "pip", None),
 ])
 def test_upgrade_command_matches_the_installer(monkeypatch, tmp_path, exe, method, first):
@@ -77,7 +77,7 @@ def test_upgrade_command_matches_the_installer(monkeypatch, tmp_path, exe, metho
     monkeypatch.setattr(updates, "find_tool", lambda name: f"/opt/bin/{name}")       # the installing tool is present
     u = updates.upgrade_command()
     last = u["steps"][-1]
-    assert u["method"] == method and "kllm-gateway" in last
+    assert u["method"] == method and "cllm-gateway" in last
     if first:
         assert last[0] == f"/opt/bin/{first}"
     else:
@@ -85,7 +85,7 @@ def test_upgrade_command_matches_the_installer(monkeypatch, tmp_path, exe, metho
 
 
 def test_missing_uv_falls_back_to_the_environments_pip(monkeypatch, tmp_path):
-    env = tmp_path / "tools" / "kllm-gateway"; env.mkdir(parents=True)
+    env = tmp_path / "tools" / "cllm-gateway"; env.mkdir(parents=True)
     (env / "uv-receipt.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(common, "PKG_ROOT", env / "Lib" / "site-packages")
     monkeypatch.setattr(updates.sys, "prefix", str(env))
@@ -118,7 +118,7 @@ def test_cli_update_check_reports_without_upgrading(root, monkeypatch, capsys):
     import argparse
     cli.cmd_update(argparse.Namespace(check=True))
     out = capsys.readouterr().out
-    assert "0.3.2 is available" in out and "kllm update" in out
+    assert "0.3.2 is available" in out and "cllm update" in out
 
 
 def test_cli_says_when_already_latest(root, monkeypatch, capsys):
@@ -130,7 +130,7 @@ def test_cli_says_when_already_latest(root, monkeypatch, capsys):
 
 @pytest.mark.parametrize("marker,method", [("uv-receipt.toml", "uv"), ("pipx_metadata.json", "pipx")])
 def test_installer_marker_files_win_over_paths(monkeypatch, tmp_path, marker, method):
-    env = tmp_path / "custom-tool-dir" / "kllm-gateway"
+    env = tmp_path / "custom-tool-dir" / "cllm-gateway"
     env.mkdir(parents=True)
     (env / marker).write_text("", encoding="utf-8")
     monkeypatch.setattr(common, "PKG_ROOT", env / "Lib" / "site-packages")

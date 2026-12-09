@@ -1,5 +1,5 @@
 // Fetch wrapper: never throws into page code, always returns {ok, data, error, status}.
-// Errors are sentences a person can act on. State-changing calls carry X-Kllm-Panel (admin_api.py guard).
+// Errors are sentences a person can act on. State-changing calls carry X-Cllm-Panel (admin_api.py guard).
 
 const listeners = new Set();
 export const relay = { down: false, since: null };
@@ -12,21 +12,21 @@ function setDown(down) {
 }
 export function onRelay(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-export const RELAY_DOWN = "The relay is not running. Start it with `kllm serve`, then this page reconnects.";
+export const RELAY_DOWN = "The relay is not running. Start it with `cllm serve`, then this page reconnects.";
 
 function message(status, data, text) {
   if (data && typeof data === "object") {
     const m = data.msg || data.detail || (data.error && data.error.message);
     if (m) return typeof m === "string" ? m : JSON.stringify(m);
   }
-  if (status === 404) return "Not found. The relay may be older than this page: restart it with `kllm serve`.";
+  if (status === 404) return "Not found. The relay may be older than this page: restart it with `cllm serve`.";
   if (status === 403) return "Refused by the relay's local guard. Open the panel from this machine.";
   return (text && text.slice(0, 200)) || `The relay answered HTTP ${status}.`;
 }
 
 export async function api(path, { method = "GET", body, signal, raw = false } = {}) {
   const opts = { method, signal, headers: {} };
-  if (method !== "GET") opts.headers["X-Kllm-Panel"] = "1";
+  if (method !== "GET") opts.headers["X-Cllm-Panel"] = "1";
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   let res;
   try {

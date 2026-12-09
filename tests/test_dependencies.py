@@ -1,6 +1,6 @@
 """Every third-party import in the shipped package must be a declared dependency (or explicitly optional).
 
-0.3.3 crashed on `kllm serve` in clean installs because gateway/vision.py imported numpy, which the developer
+0.3.3 crashed on `cllm serve` in clean installs because gateway/vision.py imported numpy, which the developer
 machine had globally but pyproject.toml did not declare. This test fails the moment that happens again.
 """
 import ast, pathlib, re, sys

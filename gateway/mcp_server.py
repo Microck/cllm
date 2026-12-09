@@ -1,12 +1,12 @@
 """
-Universal Model Context Protocol (MCP) Server for KLLM Subagent Spawner.
+Universal Model Context Protocol (MCP) Server for CLLM Subagent Spawner.
 
 Exposes tools to Frontier Cloud LLMs (Main Agent in Antigravity IDE, Claude Desktop, Cursor)
 so they can spawn, monitor, and coordinate Kaggle GPU worker subagents across harnesses.
 
 Supports:
-- Stdio transport (`python -m gateway.mcp_server` or `kllm mcp`)
-- HTTP JSON-RPC endpoint (`POST /mcp` and `POST /__bridge/mcp` on KLLM relay)
+- Stdio transport (`python -m gateway.mcp_server` or `cllm mcp`)
+- HTTP JSON-RPC endpoint (`POST /mcp` and `POST /__bridge/mcp` on CLLM relay)
 """
 
 from __future__ import annotations
@@ -23,10 +23,10 @@ from fastapi.responses import JSONResponse, Response
 from . import common
 from .spawner import FLEET, SubagentStatus
 
-logger = logging.getLogger("kllm.mcp")
+logger = logging.getLogger("cllm.mcp")
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_NAME = "kllm-subagent-spawner"
+SERVER_NAME = "cllm-subagent-spawner"
 SERVER_VERSION = "0.2.0"
 
 MCP_TOOLS = [
@@ -34,7 +34,7 @@ MCP_TOOLS = [
         "name": "spawn_harness_subagent",
         "description": (
             "Spawns a specialized worker subagent inside a chosen harness (Claude Code, OpenCode, Shell) "
-            "powered 100% by free Kaggle GPU LLMs via the local KLLM relay (http://127.0.0.1:8080). "
+            "powered 100% by free Kaggle GPU LLMs via the local CLLM relay (http://127.0.0.1:8080). "
             "The subagent executes code exploration, line edits, and verification tests on Kaggle GPUs for free, "
             "returning a compact Structured Deliverable Packet (<1,200 tokens) with unified git diff, test outputs, "
             "and execution status back to the Main Agent. "
@@ -47,7 +47,7 @@ MCP_TOOLS = [
             "properties": {
                 "harness": {
                     "type": "string",
-                    "enum": ["claude-code", "claude-kllm", "claude", "opencode", "shell", "bash", "agy"],
+                    "enum": ["claude-code", "claude-cllm", "claude", "opencode", "shell", "bash", "agy"],
                     "default": "claude-code",
                     "description": "Target harness environment to spawn the subagent inside.",
                 },
@@ -118,7 +118,7 @@ MCP_TOOLS = [
     },
     {
         "name": "list_subagents",
-        "description": "Lists all active, completed, or failed worker subagents in the KLLM fleet.",
+        "description": "Lists all active, completed, or failed worker subagents in the CLLM fleet.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -147,8 +147,8 @@ MCP_TOOLS = [
 ]
 
 
-# Session tools for the lead of a kllm Agents session. Listed only when this server runs inside a session
-# (KLLM_AGENT_SESSION and KLLM_AGENT_WORKER are set in its environment by the agents runtime); each call is
+# Session tools for the lead of a cllm Agents session. Listed only when this server runs inside a session
+# (CLLM_AGENT_SESSION and CLLM_AGENT_WORKER are set in its environment by the agents runtime); each call is
 # forwarded to the relay, which owns the session (POST /admin/api/agents/tools/<name>).
 AGENT_TOOLS = [
     {"name": "post_plan", "description": "Publish or replace the session plan shown to the human.",
@@ -157,11 +157,11 @@ AGENT_TOOLS = [
                                                               "owner": {"type": "string", "description": "worker id"},
                                                               "files": {"type": "array", "items": {"type": "string"}}}}}}}},
     {"name": "spawn_worker", "description": "Start a worker on one part of the goal, in the session's worktree. "
-                                            "Workers may use different harnesses. For a model on the kllm pool use "
-                                            "harness opencode and model kllm/<key> (see list_models).",
+                                            "Workers may use different harnesses. For a model on the cllm pool use "
+                                            "harness opencode and model cllm/<key> (see list_models).",
      "inputSchema": {"type": "object", "required": ["objective"], "properties": {
-         "objective": {"type": "string"}, "harness": {"type": "string", "description": "opencode, agy, claude-code, claude-kllm or codex"},
-         "model": {"type": "string", "description": "harness model id, or kllm/<key> for a kllm pool model"},
+         "objective": {"type": "string"}, "harness": {"type": "string", "description": "opencode, agy, claude-code, claude-cllm or codex"},
+         "model": {"type": "string", "description": "harness model id, or cllm/<key> for a cllm pool model"},
          "may_edit": {"type": "array", "items": {"type": "string"}},
          "must_not_touch": {"type": "array", "items": {"type": "string"}},
          "report_when": {"type": "array", "items": {"type": "string"}}}}},
@@ -171,7 +171,7 @@ AGENT_TOOLS = [
          "mode": {"type": "string", "enum": ["next_turn", "interrupt"]}}}},
     {"name": "get_session", "description": "Session status, plan, and each worker's status and last message.",
      "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "list_models", "description": "Chat models on the human's kllm pool, serving ones first.",
+    {"name": "list_models", "description": "Chat models on the human's cllm pool, serving ones first.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "stop_worker", "description": "Stop a worker that has finished or gone off track.",
      "inputSchema": {"type": "object", "required": ["to"], "properties": {"to": {"type": "string", "description": "worker id such as W2"}}}},
@@ -188,8 +188,8 @@ AGENT_TOOL_NAMES = {t["name"] for t in AGENT_TOOLS}
 
 def _agent_context():
     import os
-    sid, wid = os.environ.get("KLLM_AGENT_SESSION"), os.environ.get("KLLM_AGENT_WORKER")
-    return (sid, wid, os.environ.get("KLLM_RELAY") or "http://127.0.0.1:8080") if sid and wid else None
+    sid, wid = os.environ.get("CLLM_AGENT_SESSION"), os.environ.get("CLLM_AGENT_WORKER")
+    return (sid, wid, os.environ.get("CLLM_RELAY") or "http://127.0.0.1:8080") if sid and wid else None
 
 
 PEER_TOOL_NAMES = {"get_session", "message_worker", "list_models"}
@@ -198,7 +198,7 @@ PEER_TOOL_NAMES = {"get_session", "message_worker", "list_models"}
 def _session_tools():
     """The lead sees every session tool; a worker sees the peer tools only."""
     import os
-    if os.environ.get("KLLM_AGENT_ROLE", "lead") == "lead":
+    if os.environ.get("CLLM_AGENT_ROLE", "lead") == "lead":
         return AGENT_TOOLS
     return [t for t in AGENT_TOOLS if t["name"] in PEER_TOOL_NAMES]
 
@@ -208,7 +208,7 @@ def _call_agent_tool(name, args):
     sid, wid, relay = _agent_context()
     req = urllib.request.Request(f"{relay.rstrip('/')}/admin/api/agents/tools/{name}",
                                  data=json.dumps({"session": sid, "worker": wid, "args": args}).encode(),
-                                 headers={"Content-Type": "application/json", "X-Kllm-Panel": "1"})
+                                 headers={"Content-Type": "application/json", "X-Cllm-Panel": "1"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return False, json.loads(r.read().decode()).get("result")
@@ -218,7 +218,7 @@ def _call_agent_tool(name, args):
         except ValueError:
             return True, str(e)
     except Exception as e:
-        return True, f"kllm relay unreachable: {e}"
+        return True, f"cllm relay unreachable: {e}"
 
 
 class MCPServer:
@@ -552,7 +552,7 @@ def get_mcp_config_snippet() -> Dict[str, Any]:
     py_exe = str(venv_py) if venv_py.exists() else sys.executable
     return {
         "mcpServers": {
-            "kllm-spawner": {
+            "cllm-spawner": {
                 "command": py_exe,
                 "args": ["-m", "gateway.mcp_server"],
                 "cwd": str(common.ROOT),

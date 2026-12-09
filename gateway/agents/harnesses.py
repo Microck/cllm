@@ -1,4 +1,4 @@
-"""Which agent harnesses kllm can drive, and how.
+"""Which agent harnesses cllm can drive, and how.
 
 driver "acp":    the harness speaks the Agent Client Protocol on stdio (opencode acp, agy acp) or through an adapter
                  binary (claude-agent-acp, codex-acp). Live thinking, tool calls, plans, permission requests
@@ -11,16 +11,16 @@ from .. import common
 
 HARNESSES = {
     "opencode": {"name": "opencode", "bin": "opencode", "acp": ["opencode", "acp"],
-                 "default_model": "kllm/kllm", "attach": "opencode -s {sid}",
-                 "note": "Runs on kllm's own models through the kllm provider in opencode's config."},
+                 "default_model": "cllm/cllm", "attach": "opencode -s {sid}",
+                 "note": "Runs on cllm's own models through the cllm provider in opencode's config."},
     "agy": {"name": "Antigravity", "bin": "agy", "acp": ["agy", "acp"], "default_model": None,
             "attach": "agy --conversation {sid}", "note": "Gemini and other cloud models from your Google sign-in."},
     "claude-code": {"name": "Claude Code", "bin": "claude", "acp_bins": ["claude-agent-acp", "claude-code-acp"],
-                    "stream": True, "kllm_env": False, "default_model": None, "attach": "claude --resume {sid}",
+                    "stream": True, "cllm_env": False, "default_model": None, "attach": "claude --resume {sid}",
                     "note": "Your own Claude account.", "acp_install": "npm i -g @agentclientprotocol/claude-agent-acp"},
-    "claude-kllm": {"name": "Claude Code on kllm", "bin": "claude", "stream": True, "kllm_env": True,
-                    "default_model": None, "attach": "claude-kllm --resume {sid}",
-                    "note": "Claude Code pointed at the kllm relay (Kaggle models)."},
+    "claude-cllm": {"name": "Claude Code on cllm", "bin": "claude", "stream": True, "cllm_env": True,
+                    "default_model": None, "attach": "claude-cllm --resume {sid}",
+                    "note": "Claude Code pointed at the cllm relay (Kaggle models)."},
     "codex": {"name": "Codex", "bin": "codex", "acp_bins": ["codex-acp"], "default_model": None,
               "attach": "codex resume {sid}", "note": "Needs the codex-acp adapter.",
               "acp_install": "npm i -g @zed-industries/codex-acp"},
@@ -77,33 +77,33 @@ def detect(force=False):
     return rows
 
 
-def worker_env(base_env, relay, session_id, worker_id, access, kllm_env=False, model=None):
+def worker_env(base_env, relay, session_id, worker_id, access, cllm_env=False, model=None):
     env = dict(base_env or os.environ)
     env["PATH"] = common.user_path(env.get("PATH", ""))      # harness tools (node, npm -g bins) must resolve too
-    env.update(KLLM_AGENT_SESSION=session_id, KLLM_AGENT_WORKER=worker_id, KLLM_ACCESS=access or "read",
-               KLLM_RELAY=relay)
-    if kllm_env:
+    env.update(CLLM_AGENT_SESSION=session_id, CLLM_AGENT_WORKER=worker_id, CLLM_ACCESS=access or "read",
+               CLLM_RELAY=relay)
+    if cllm_env:
         from .. import claude_launcher
-        env = claude_launcher.build_env(relay, kllm_model(model), int(os.environ.get("KLLM_CTX") or 131072), env=env)
+        env = claude_launcher.build_env(relay, cllm_model(model), int(os.environ.get("CLLM_CTX") or 131072), env=env)
     return env
 
 
-def kllm_model(model):
-    """A model key Claude Code can be told about. Claude Code refuses names it does not know ("kllm" or an opencode
-    style "kllm/<key>": unrecognized_model), so like the claude-kllm launcher: strip the prefix, and for a generic
-    "kllm" pick a chat model that is serving, else the default model."""
+def cllm_model(model):
+    """A model key Claude Code can be told about. Claude Code refuses names it does not know ("cllm" or an opencode
+    style "cllm/<key>": unrecognized_model), so like the claude-cllm launcher: strip the prefix, and for a generic
+    "cllm" pick a chat model that is serving, else the default model."""
     key = str(model or "").strip()
-    if key.startswith("kllm/"):
+    if key.startswith("cllm/"):
         key = key[5:]
-    if key and key != "kllm":
+    if key and key != "cllm":
         return key
     try:
         from .. import media
         st, reg, cfg = common.read_state(), common.load_models(), common.load_config()
         serving = [b.get("model_key") for b in st.get("backends", []) if media.kind(reg.get(b.get("model_key")) or {}) == "chat"]
-        return serving[0] if serving else (cfg.get("default_model") or "kllm")
+        return serving[0] if serving else (cfg.get("default_model") or "cllm")
     except Exception:
-        return "kllm"
+        return "cllm"
 
 
 def permission_env(env, harness, permission_mode):
@@ -138,8 +138,8 @@ def _run_lines(cmd, timeout=30):
         return []
 
 
-def models(name, kllm_keys=(), force=False):
-    """-> [{id, label, group}] the harness can run, plus kllm pool models where the harness reaches the relay.
+def models(name, cllm_keys=(), force=False):
+    """-> [{id, label, group}] the harness can run, plus cllm pool models where the harness reaches the relay.
     Asked from the harness itself (opencode models, agy models) and cached for 10 minutes."""
     hit = _MODELS.get(name)
     if hit and not force and time.time() - hit[0] < 600:
@@ -152,7 +152,7 @@ def models(name, kllm_keys=(), force=False):
         if name == "opencode" and driver:
             for line in _run_lines([cmd[0] if cmd else "opencode", "models"]):
                 prov = line.split("/", 1)[0] if "/" in line else "other"
-                rows.append({"id": line, "label": line.split("/", 1)[-1], "group": "kllm pool" if prov == "kllm" else prov})
+                rows.append({"id": line, "label": line.split("/", 1)[-1], "group": "cllm pool" if prov == "cllm" else prov})
         elif name == "agy" and driver:
             for line in _run_lines([cmd[0] if cmd else "agy", "models"]):
                 if "\t" not in line:
@@ -164,7 +164,7 @@ def models(name, kllm_keys=(), force=False):
         _MODELS[name] = (time.time(), rows)
     rows = list(rows)
     have = {r["id"] for r in rows}
-    if name in ("claude-kllm",) or (name == "opencode" and not any(r["group"] == "kllm pool" for r in rows)):
-        prefix = "kllm/" if name == "opencode" else ""
-        rows += [{"id": prefix + k, "label": k, "group": "kllm pool"} for k in kllm_keys if prefix + k not in have]
+    if name in ("claude-cllm",) or (name == "opencode" and not any(r["group"] == "cllm pool" for r in rows)):
+        prefix = "cllm/" if name == "opencode" else ""
+        rows += [{"id": prefix + k, "label": k, "group": "cllm pool"} for k in cllm_keys if prefix + k not in have]
     return rows

@@ -1,10 +1,10 @@
-# kllm model registry — abliterated (uncensored) models for 2x Tesla T4 (30 GB VRAM).
-# Pick with `kllm model <key>` (default) or `kllm up --model <key>`, or launch from the panel.
+# cllm model registry — abliterated (uncensored) models for 2x Tesla T4 (30 GB VRAM).
+# Pick with `cllm model <key>` (default) or `cllm up --model <key>`, or launch from the panel.
 #
 #   hf / file   HuggingFace GGUF repo + exact file (preferred: imatrix "i1" quants are more accurate
 #               per bit). `quant` alone also works (llama-server -hf repo:quant).
 #   template    optional patched chat template (templates/), shipped into the kernel
-#   ctx         context the server allocates. Clients read it: claude-kllm live, opencode via its config.
+#   ctx         context the server allocates. Clients read it: claude-cllm live, opencode via its config.
 #   args        per-model llama-server flags, appended after the kernel defaults (so they win).
 #
 # What was measured on 2xT4 (2026-10-06), and why the flags look like this:
@@ -17,7 +17,7 @@
 #   * no repeat/DRY penalties: they penalise copying prompt text and corrupt Edit old_string.
 #     Loops are handled by the relay's generic loop guard instead.
 #   * MTP speculation: the abliterated Qwen3.6 GGUF has no MTP layers (verified) -> not usable.
-# Any model, not only llama.cpp text models (`kllm add <hf repo or URL>` writes these entries for you):
+# Any model, not only llama.cpp text models (`cllm add <hf repo or URL>` writes these entries for you):
 #   runtime     llama.cpp (default when absent) | diffusers (image/video pipelines, fp16, served in the kernel)
 #   kind        chat (default) | image | video       (diffusers defaults to image)
 #   opts        diffusers only: size, steps, guidance_scale, num_frames, fps, negative_prompt, variant,
@@ -26,10 +26,10 @@
 #   Image/video backends run one request at a time; call them on the relay at
 #   /v1/images/generations and /v1/videos/generations (see README "Any model: chat, image, video").
 #
-# Models marked "unverified" have correct files (checked on HF) but were not benchmarked on kllm.
+# Models marked "unverified" have correct files (checked on HF) but were not benchmarked on cllm.
 
 models:
-  qwen4-35b-a3b-cyber:                      # Colab default: one L4 (22.5 GB, sm_89), proven on Colab before kllm ran it
+  qwen4-35b-a3b-cyber:                      # Colab default: one L4 (22.5 GB, sm_89), proven on Colab before cllm ran it
     hf: sergiogmn/Qwen4-35B-A3B-Cyber-GGUF  # rank-2 refusal edit of stock Qwen4, dense weights kept at Q8_0
     quant: Q3_K_M
     file: Qwen4-35B-A3B-Cyber-Q3_K_M.gguf
@@ -362,7 +362,7 @@ models:
     ctx: 131072                             # sliding-window half the layers -> small KV
     args: ["--temp", "1.0", "--top-p", "1.0", "--cache-type-k", "f16", "--cache-type-v", "f16",
            "-b", "2048", "-ub", "1024"]
-    desc: "gpt-oss-20B MoE (reasoning) — small and fast, 128K context. Unverified on kllm."
+    desc: "gpt-oss-20B MoE (reasoning) — small and fast, 128K context. Unverified on cllm."
     tags: [thinking, unverified]
 
   qwen3-30b-a3b-abliterated:
@@ -373,7 +373,7 @@ models:
     args: ["--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0",
            "--reasoning-format", "deepseek", "--reasoning-budget", "16384", "--reasoning-budget-message", "\n\nOkay, I have thought about this enough. Now I will give my final answer based on the reasoning above.\n",
            "--cache-type-k", "f16", "--cache-type-v", "f16"]
-    desc: "Qwen3-30B-A3B MoE (thinking, 2025) — older general model, 32K. Unverified on kllm."
+    desc: "Qwen3-30B-A3B MoE (thinking, 2025) — older general model, 32K. Unverified on cllm."
     tags: [thinking, unverified]
 
   coder-32b-abliterated:
@@ -382,7 +382,7 @@ models:
     vram_gb: 25
     ctx: 32768                              # dense 32B: f16 KV at 32K does not fit next to 20 GB weights
     args: ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20"]
-    desc: "Qwen2.5-Coder-32B dense — strong classic coder, 32K, slower than the MoEs. Unverified on kllm."
+    desc: "Qwen2.5-Coder-32B dense — strong classic coder, 32K, slower than the MoEs. Unverified on cllm."
     tags: [coder, unverified]
 
   qwen3-32b-abliterated:
@@ -392,7 +392,7 @@ models:
     ctx: 32768
     args: ["--temp", "0.6", "--top-p", "0.95", "--top-k", "20", "--min-p", "0",
            "--reasoning-format", "deepseek", "--reasoning-budget", "16384", "--reasoning-budget-message", "\n\nOkay, I have thought about this enough. Now I will give my final answer based on the reasoning above.\n"]
-    desc: "Qwen3-32B dense (thinking) — coding + reasoning, 32K. Unverified on kllm."
+    desc: "Qwen3-32B dense (thinking) — coding + reasoning, 32K. Unverified on cllm."
     tags: [thinking, unverified]
 
   qwq-32b-abliterated:
@@ -402,7 +402,7 @@ models:
     ctx: 32768
     args: ["--temp", "0.6", "--top-p", "0.95", "--top-k", "40", "--min-p", "0",
            "--reasoning-format", "deepseek", "--reasoning-budget", "16384", "--reasoning-budget-message", "\n\nOkay, I have thought about this enough. Now I will give my final answer based on the reasoning above.\n"]
-    desc: "QwQ-32B dense — deep reasoning (math/logic), thinks a lot, 32K. Unverified on kllm."
+    desc: "QwQ-32B dense — deep reasoning (math/logic), thinks a lot, 32K. Unverified on cllm."
     tags: [thinking, unverified]
 
   r1-distill-32b-abliterated:
@@ -412,7 +412,7 @@ models:
     ctx: 32768
     args: ["--temp", "0.6", "--top-p", "0.95", "--top-k", "40", "--min-p", "0",
            "--reasoning-format", "deepseek", "--reasoning-budget", "16384", "--reasoning-budget-message", "\n\nOkay, I have thought about this enough. Now I will give my final answer based on the reasoning above.\n"]
-    desc: "DeepSeek-R1 distilled into Qwen-32B — reasoning, 32K. Unverified on kllm."
+    desc: "DeepSeek-R1 distilled into Qwen-32B — reasoning, 32K. Unverified on cllm."
     tags: [thinking, unverified]
 
   validate-3b:                              # cheap pipeline test (abliterated too, not for real work)
@@ -468,14 +468,14 @@ models:
     desc: "GLM-4.7-Flash 30B-A3B MoE (MIT, 202K native context) at unsloth UD-Q4_K_XL - thinking, strong coding and tool calling; 64K context with f16 KV on 2x T4."
     tags: [thinking, long-context, coding, moe, unverified]
 
-  # ---- image / video (diffusers). UNVERIFIED: repos and sizes checked on HF, never launched on kllm. ----
+  # ---- image / video (diffusers). UNVERIFIED: repos and sizes checked on HF, never launched on cllm. ----
   sdxl-turbo:
     runtime: diffusers
     kind: image
     hf: stabilityai/sdxl-turbo
     vram_gb: 9                               # ~6.9 GB fp16: fits one T4
     opts: {"size": "512x512", "steps": 4, "guidance_scale": 0.0}
-    desc: "SDXL-Turbo — 1-4 step 512px images, fast. Non-commercial license. Unverified on kllm."
+    desc: "SDXL-Turbo — 1-4 step 512px images, fast. Non-commercial license. Unverified on cllm."
     tags: [image, diffusers, unverified]
 
   wan2.1-t2v-1.3b:
@@ -707,7 +707,7 @@ models:
     desc: "FastWan2.2 TI2V 5B (3-step distilled, FastVideo) — 10s 720p in ~5-10 min on T4; minimal quality compromise."
     tags: [video, fastvideo, i2v, t2v, 720p, fast, wan2.2]
 
-  # ---- kllm-swarm: Distributed MoE Pipeline Parallelism (22x T4 across 11 Kaggle Accounts) ----
+  # ---- cllm-swarm: Distributed MoE Pipeline Parallelism (22x T4 across 11 Kaggle Accounts) ----
   qwen3-235b-swarm:
     runtime: swarm
     kind: chat

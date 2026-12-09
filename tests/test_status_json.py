@@ -1,4 +1,4 @@
-"""kllm status --json: one parseable object, no secrets, health reported per backend,
+"""cllm status --json: one parseable object, no secrets, health reported per backend,
 and the plain output unchanged when the flag is absent."""
 import argparse, json, time
 
@@ -69,5 +69,5 @@ def test_json_local_fallback_when_enabled(monkeypatch, capsys):
 
 def test_plain_output_is_unchanged_without_the_flag(monkeypatch, capsys):
     out = _run(monkeypatch, capsys, _state(), as_json=False)
-    assert out.startswith("=== kllm status ===")
+    assert out.startswith("=== cllm status ===")
     assert "HEALTHY" in out and "UNREACHABLE" in out and "PENDING kg3" in out

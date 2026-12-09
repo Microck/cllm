@@ -1,12 +1,12 @@
 """Chat UI: llama.cpp's own web UI (MIT, vendored in ui/vendor/llama-ui), served at /chat-ui/ on the relay.
 
-The UI runs in llama-server "router" mode, so it shows a model picker. kllm answers the few calls it makes:
+The UI runs in llama-server "router" mode, so it shows a model picker. cllm answers the few calls it makes:
   GET  /chat-ui/props               router props (no model) or the props of the backend serving ?model=
-  GET  /chat-ui/v1/models           kllm chat models with status loaded / loading / unloaded and vision flags
+  GET  /chat-ui/v1/models           cllm chat models with status loaded / loading / unloaded and vision flags
   GET  /chat-ui/models/sse          the current status on connect, then changes, plus a reload when the set changes
   POST /chat-ui/models/load         accepted and ignored: a model starts on its first message (autoscale), never on a pick
   POST /chat-ui/v1/chat/completions the relay's normal chat route (routing, failover, prompt cache affinity)
-  GET  /chat-ui/slots               [] (kllm does not expose per-slot state)
+  GET  /chat-ui/slots               [] (cllm does not expose per-slot state)
 Everything else the UI might ask for (stream resume, tools, MCP proxy) answers 404, which the UI treats as absent.
 """
 import asyncio, json, pathlib, time
@@ -81,7 +81,7 @@ def _aliases(R, key):
 
 def _row(R, key, m, status, aliases=()):
     now = int(time.time())
-    row = {"id": key, "aliases": list(aliases), "tags": m.get("tags") or [], "object": "model", "owned_by": "kllm", "created": now,
+    row = {"id": key, "aliases": list(aliases), "tags": m.get("tags") or [], "object": "model", "owned_by": "cllm", "created": now,
            "status": {"value": status, "args": []},
            "architecture": {"input_modalities": ["text", "image"] if _vision(key, m) else ["text"], "output_modalities": ["text"]},
            "source": "preset", "can_remove": False}
@@ -136,16 +136,16 @@ def models_payload(R):
 
 def router_props(R):
     return {"role": "router", "max_instances": 0, "models_autoload": True,
-            "model_alias": "kllm", "model_path": "none",
+            "model_alias": "cllm", "model_path": "none",
             "default_generation_settings": {"params": {}, "n_ctx": 0},
-            "ui_settings": {}, "build_info": "kllm relay", "cors_proxy_enabled": False}
+            "ui_settings": {}, "build_info": "cllm relay", "cors_proxy_enabled": False}
 
 
 def fallback_props(key, m):
     """Props for a model nothing serves yet: enough for the UI to show its context size and image button."""
     return {"role": "model", "model_alias": key, "model_path": key,
             "default_generation_settings": {"params": {}, "n_ctx": int(m.get("ctx") or 0)},
-            "modalities": {"vision": _vision(key, m), "audio": False}, "build_info": "kllm relay"}
+            "modalities": {"vision": _vision(key, m), "audio": False}, "build_info": "cllm relay"}
 
 
 def make_router(R):
@@ -183,7 +183,7 @@ def make_router(R):
                     p = res.json()
                     p["model_alias"] = key        # the UI matches messages to models by this name
                     p["role"] = "model"
-                    # kllm runs llama-server headless, so its /props says ui:false, and the vendored picker
+                    # cllm runs llama-server headless, so its /props says ui:false, and the vendored picker
                     # reads that as "hide this model": the running model then vanishes from the list and
                     # "Loaded models" stays empty even though /v1/models calls it loaded.
                     p["ui"] = True
@@ -199,7 +199,7 @@ def make_router(R):
     @r.get("/chat-ui/models/sse")
     async def models_sse(request: Request):
         async def gen():
-            yield b": kllm\n\n"
+            yield b": cllm\n\n"
             # a page fetches /v1/models once and never again, so whatever it got can be stale by the time it
             # connects (opened before the backend was ready). Ask it to refetch, then send the status snapshot.
             yield _sse({"event": "models_reload"})
@@ -244,7 +244,7 @@ def make_router(R):
     @r.get("/chat-ui/tools")
     async def tools():
         # llama-server's built-in file and shell tools are not offered: the relay is not a sandbox. MCP servers can
-        # still be added in the UI's settings (kllm's own is at /mcp on this origin).
+        # still be added in the UI's settings (cllm's own is at /mcp on this origin).
         return []
 
     @r.get("/chat-ui/sw.js")
@@ -259,6 +259,6 @@ def make_router(R):
 
     @r.api_route("/chat-ui/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def absent(path: str):
-        return JSONResponse({"error": {"code": 404, "message": f"kllm: /{path} is not available here", "type": "not_found_error"}}, status_code=404)
+        return JSONResponse({"error": {"code": 404, "message": f"cllm: /{path} is not available here", "type": "not_found_error"}}, status_code=404)
 
     return r

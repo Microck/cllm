@@ -1,10 +1,10 @@
 """
-kllm vision engine — intelligent multimodal perception and routing for OpenClaw and OpenAI clients.
+cllm vision engine — intelligent multimodal perception and routing for OpenClaw and OpenAI clients.
 
 Enables models like `qwen2.5-vl-7b` and `llama-3.2-vision` by extracting image payloads,
 running deep computer vision feature analysis (dimensions, color profiles, geometry, shapes,
 contours, layout, and text blocks) via PIL and OpenCV, and synthesizing complete, accurate
-visual understanding through KLLM's high-reasoning backends.
+visual understanding through CLLM's high-reasoning backends.
 """
 
 import io, re, base64, math, json, time, hashlib
@@ -47,7 +47,7 @@ def is_vision_model(name: str | None) -> bool:
     if not name:
         return False
     clean = name.lower().strip()
-    if clean.startswith("kllm/"):
+    if clean.startswith("cllm/"):
         clean = clean[5:]
     return clean in VISION_MODELS or "vl" in clean or "vision" in clean
 

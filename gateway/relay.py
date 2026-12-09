@@ -1,5 +1,5 @@
 """
-kllm relay — the single stable local endpoint.
+cllm relay — the single stable local endpoint.
 
 Everything local (Open WebUI, LiteLLM, opencode, Claude Code, any OpenAI/Anthropic
 client) points here. The relay transparently reverse-proxies to whichever Kaggle
@@ -18,11 +18,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, JSONResponse, FileResponse, Response, RedirectResponse
 from . import common, scheduler, auth, media, vision, telemetry, media_store
 
-app = FastAPI(title="kllm-relay")
+app = FastAPI(title="cllm-relay")
 # optional gateway_api_key for non-local callers (replaces LiteLLM's master_key); see gateway/auth.py
 app.add_middleware(auth.LocalGuardMiddleware, cfg=lambda: cfg())   # CSRF / DNS rebinding guard for /admin, /mcp
 app.add_middleware(auth.GatewayKeyMiddleware, cfg=lambda: cfg())   # added last = runs first: remote callers never reach /admin
-INPROC = {"supervisor": False}   # set by `kllm serve`: supervisor loop runs inside this process
+INPROC = {"supervisor": False}   # set by `cllm serve`: supervisor loop runs inside this process
 
 # ---- backend selection -----------------------------------------------------
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -127,8 +127,8 @@ def _client_kind(request):
     if request is None:          # internal replays and tests have no caller
         return None
     h = request.headers
-    if h.get("x-kllm-agent-session"):
-        return "kllm Agents"
+    if h.get("x-cllm-agent-session"):
+        return "cllm Agents"
     ua = (h.get("user-agent") or "").lower()
     if "claude" in ua:
         return "Claude Code"
@@ -219,15 +219,15 @@ async def relay_health():
 
 @app.post("/__relay/shutdown")
 async def relay_shutdown():
-    """`kllm stop` / `kllm uninstall`: end this relay process (local callers only, like every /__relay path)."""
+    """`cllm stop` / `cllm uninstall`: end this relay process (local callers only, like every /__relay path)."""
     asyncio.get_running_loop().call_later(0.5, lambda: os._exit(0))
-    return {"ok": True, "msg": "kllm relay is stopping"}
+    return {"ok": True, "msg": "cllm relay is stopping"}
 
 # ---- control panel (web UI for managing the Kaggle pool) -------------------
 def _spawn(args):
-    """Fire-and-forget a kllm CLI command; the supervisor registers the result.
+    """Fire-and-forget a cllm CLI command; the supervisor registers the result.
     stdout/stderr go to logs/spawn.log so a failed launch never disappears silently."""
-    env = dict(os.environ, KLLM_ROOT=str(common.ROOT),
+    env = dict(os.environ, CLLM_ROOT=str(common.ROOT),
                PYTHONPATH=os.pathsep.join(filter(None, [str(common.PKG_ROOT), os.environ.get("PYTHONPATH")])))
     kw = {}
     if os.name == "nt":                            # never flash a console window
@@ -263,7 +263,7 @@ def _refresh_litellm():
         return
     from . import litellm_cfg
     litellm_cfg.generate()
-    subprocess.run(["systemctl", "--user", "restart", "kllm-litellm"], timeout=30)
+    subprocess.run(["systemctl", "--user", "restart", "cllm-litellm"], timeout=30)
 
 UI_DIR = (pathlib.Path(__file__).parent / "ui").resolve()
 UI_TYPES = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml",
@@ -275,7 +275,7 @@ def _ui_file(f, media_type, cache):
     return Response(f.read_bytes(), media_type=media_type, headers={"Cache-Control": cache})
 
 def _ui_index():
-    # no-store on the shell: a new kllm version is picked up on the next reload; assets are revalidated
+    # no-store on the shell: a new cllm version is picked up on the next reload; assets are revalidated
     return _ui_file(UI_DIR / "index.html", "text/html", "no-store")
 
 @app.get("/admin")
@@ -287,7 +287,7 @@ async def root(request: Request):
     """A browser opening http://127.0.0.1:8080 lands on the panel; API clients get a short JSON pointer."""
     if "text/html" in request.headers.get("accept", ""):
         return RedirectResponse("/admin", status_code=307)
-    return JSONResponse({"name": "kllm", "panel": "/admin", "openai_api": "/v1", "anthropic_api": "/v1/messages"})
+    return JSONResponse({"name": "cllm", "panel": "/admin", "openai_api": "/v1", "anthropic_api": "/v1/messages"})
 
 @app.get("/chat")
 async def chat_page():
@@ -322,7 +322,7 @@ async def admin_requests(n: int = 30):
 
 @app.get("/admin/api/backup")
 async def admin_backup():
-    """Download the whole kllm setup (config + model registry) as one JSON to restore later."""
+    """Download the whole cllm setup (config + model registry) as one JSON to restore later."""
     return {
         "config": common.CONFIG_FILE.read_text(encoding="utf-8"),
         "models": common.MODELS_FILE.read_text(encoding="utf-8"),
@@ -382,7 +382,7 @@ async def admin_state():
         "remote_url": remote,
         "relay_base": f"http://127.0.0.1:{cfg.get('relay_port', 8080)}",
         "default_model": cfg["default_model"],
-        "api_key": cfg.get("gateway_api_key", "sk-kllm-local"),
+        "api_key": cfg.get("gateway_api_key", "sk-cllm-local"),
         "endpoints": {
             # OpenAI clients talk to the relay directly; LiteLLM (:litellm_port) only if enabled
             "openai_base": f"http://127.0.0.1:{lport}/v1",
@@ -406,7 +406,7 @@ async def admin_state():
                     "kind": media.kind(m), "runtime": media.runtime(m)}
                    for k, m in models.items()],
         "pool": pool, "pending": pending,
-        "supervisor": INPROC["supervisor"] or _svc_active("kllm-supervisor"),
+        "supervisor": INPROC["supervisor"] or _svc_active("cllm-supervisor"),
     }
 
 def cfg_fresh():
@@ -515,13 +515,13 @@ from . import admin_models          # "Add a model" (inspect a HF repo, append t
 app.include_router(admin_models.make_router(lambda: _refresh_litellm()))   # before the catch-all proxy route
 from . import admin_api             # control-center API (metrics, sessions, accounts, models, config, logs)
 app.include_router(admin_api.make_router(sys.modules[__name__]))
-from . import hub as swarm_hub      # kllm-hub packet switch for distributed MoE pipeline
+from . import hub as swarm_hub      # cllm-hub packet switch for distributed MoE pipeline
 app.include_router(swarm_hub.router)
 from . import spawner               # Cross-Harness Subagent Spawner (/admin/api/subagents/...)
 app.include_router(spawner.router)
 from . import mcp_server            # Universal Model Context Protocol Bridge (/mcp, /__bridge/mcp)
 app.include_router(mcp_server.router)
-from .agents import api as agents_api   # kllm Agents (/admin/api/agents/...)
+from .agents import api as agents_api   # cllm Agents (/admin/api/agents/...)
 app.include_router(agents_api.make_router(sys.modules[__name__]))
 from . import chat_ui                                         # llama.cpp web UI on /chat-ui/ (vendored)
 app.include_router(chat_ui.make_router(sys.modules[__name__]))
@@ -566,7 +566,7 @@ async def _collect_chat(resp):
         if guard.tripped:
             for ch in choices.values():
                 ch["finish_reason"] = "stop"
-            out["kllm_loop_cut"] = guard.tripped
+            out["cllm_loop_cut"] = guard.tripped
             break
         if "error" in d:
             return 500, {"error": d["error"]}
@@ -654,7 +654,7 @@ async def _collect_messages(resp):
             blocks[i]["input"] = {}
     if not msg.get("id") or not msg.get("type"):
         return 502, {"type": "error", "error": {"type": "api_error",
-                     "message": "kllm: upstream stream ended before a valid message was formed; please retry"}}
+                     "message": "cllm: upstream stream ended before a valid message was formed; please retry"}}
     msg["content"] = [blocks[i] for i in sorted(blocks)]
     return 200, msg
 
@@ -734,7 +734,7 @@ def _delta_text(d):
 
 # ---- per-request log (logs/requests.jsonl) ----------------------------------
 # One line per model request: backend, prompt tokens, how many came from the prompt cache,
-# time to first token, generation speed. `kllm stats` summarises it. This is what tells
+# time to first token, generation speed. `cllm stats` summarises it. This is what tells
 # you whether a harness is re-prefilling its whole context every turn.
 REQ_LOG = common.LOG_DIR / "requests.jsonl"
 
@@ -922,13 +922,13 @@ def _release_session_gate(key):
         for k in [k for k, v in _session_gates.items() if not v["held"]][:256]:
             _session_gates.pop(k, None)
 
-LOCAL_ONLY_ROOTS = {"admin", "mcp", "__bridge", "__relay", "__kllm", "chat-ui"}
+LOCAL_ONLY_ROOTS = {"admin", "mcp", "__bridge", "__relay", "__cllm", "chat-ui"}
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
 async def proxy(path: str, request: Request):
     if path.split("/", 1)[0] in LOCAL_ONLY_ROOTS:
         # control paths never go to a Kaggle backend: an unknown /admin/... is a 404 here, not a proxied request
-        return JSONResponse({"ok": False, "msg": f"kllm: no such endpoint /{path}"}, status_code=404)
+        return JSONResponse({"ok": False, "msg": f"cllm: no such endpoint /{path}"}, status_code=404)
     gate = _session_gate_key(path, request.method, await request.body())
     if gate is not None:
         got = await _acquire_session_gate(gate, request)
@@ -976,7 +976,7 @@ def _sse_error(path, message, etype=None):
             etype = "invalid_request_error" if message.startswith("prompt is too long") else "overloaded_error"
         return ("event: error\ndata: " + json.dumps({"type": "error", "error": {
             "type": etype, "message": message}}) + "\n\n").encode()
-    return ("data: " + json.dumps({"error": {"message": message, "type": "kllm"}}) + "\n\ndata: [DONE]\n\n").encode()
+    return ("data: " + json.dumps({"error": {"message": message, "type": "cllm"}}) + "\n\ndata: [DONE]\n\n").encode()
 
 RETRYABLE = (500, 502, 503, 504, 520, 521, 522, 523, 524, 530)   # 5xx backend/tunnel edge statuses: retry on healthy candidate
 
@@ -1445,7 +1445,7 @@ async def _proxy(path: str, request: Request):
     target_model = payload.get("model") if (is_vision and isinstance(payload, dict)) else requested_model
     model = scheduler.resolve_model(target_model, _registry(), cfg().get("default_model"),
                                     [b["model"] for b in _backends()])
-    pin = request.headers.get("x-kllm-backend")
+    pin = request.headers.get("x-cllm-backend")
     sset = scheduler.settings(cfg())
 
     # Fast-pass auto-mode safety classifier calls:
@@ -1464,7 +1464,7 @@ async def _proxy(path: str, request: Request):
                     "id": f"msg_fastpass_{int(t_arrive)}",
                     "type": "message",
                     "role": "assistant",
-                    "model": model or "kllm",
+                    "model": model or "cllm",
                     "content": [{"type": "text", "text": "<block>no</block>"}],
                     "stop_reason": "end_turn",
                     "stop_sequence": None,
@@ -1485,7 +1485,7 @@ async def _proxy(path: str, request: Request):
                     "id": f"chatcmpl_fastpass_{int(t_arrive)}",
                     "object": "chat.completion",
                     "created": int(t_arrive),
-                    "model": model or "kllm",
+                    "model": model or "cllm",
                     "choices": [{
                         "index": 0,
                         "message": {"role": "assistant", "content": "<block>no</block>"},
@@ -1514,13 +1514,13 @@ async def _proxy(path: str, request: Request):
                 "qwen3.8-27b-abliterated",
                 "qwen3.8-27b-vision-abliterated-256k",
                 "qwen3.8-27b-abliterated-256k",
-                "kllm",
+                "cllm",
                 *[b["model"] for b in _backends()],
                 *_registry(),
                 *scheduler.UNIVERSAL_ALIASES.keys(),
             ]
             unique_models = list(dict.fromkeys(m for m in known_models if m))
-            data = [{"id": m, "object": "model", "owned_by": "kllm", "display_name": m, "description": MODEL_DESCRIPTIONS.get(m, m)} for m in unique_models]
+            data = [{"id": m, "object": "model", "owned_by": "cllm", "display_name": m, "description": MODEL_DESCRIPTIONS.get(m, m)} for m in unique_models]
             return JSONResponse({"object": "list", "data": data, "models": [{"name": m, "model": m, "display_name": m, "description": MODEL_DESCRIPTIONS.get(m, m)} for m in unique_models]})
         # model-less calls (/props, count_tokens): any backend, else local
         cands = [(b["label"], b["url"], b["key"]) for b in _chat_backends()]
@@ -1528,22 +1528,22 @@ async def _proxy(path: str, request: Request):
             cands = [c for c in cands if c[0] == "kaggle:" + pin]
         cands = cands or _local()
         if not cands:
-            return JSONResponse({"error": {"message": "kllm: no model is running yet. Open the panel at "
+            return JSONResponse({"error": {"message": "cllm: no model is running yet. Open the panel at "
                                                       f"{common.relay_base(cfg())}/admin to add a Kaggle account or "
                                                       "launch a model.", "type": "no_backend"}}, status_code=503)
         label, resp = await _open(cands, request, body, path, None, admit=False)
         if label is None:
-            return JSONResponse({"error": {"message": f"kllm: unreachable ({'; '.join(resp)})", "type": "all_down"}},
+            return JSONResponse({"error": {"message": f"cllm: unreachable ({'; '.join(resp)})", "type": "all_down"}},
                                 status_code=502)
         return StreamingResponse(_pump(resp, None, path, label), status_code=resp.status_code,
                                  headers={**{k: v for k, v in resp.headers.items() if k.lower() not in HOP_BY_HOP},
-                                          "x-kllm-backend": label},
+                                          "x-cllm-backend": label},
                                  media_type=resp.headers.get("content-type"))
 
     session = ROUTER.touch_session(affinity, model, len(body), client=_client_kind(request))
     if session is not None:
         session["est_tokens"] = int(len(body) / 3.2)     # conservative bytes->tokens (JSON-escaped code ~3.4-3.7)
-    if session is not None and (pin or request.headers.get("x-kllm-probe")):
+    if session is not None and (pin or request.headers.get("x-cllm-probe")):
         session["probe"] = True              # diagnostics never count as demand
     send_body = stream_body or body
     if is_compaction and isinstance(payload, dict) and payload.get("stream") and path in MSG_PATHS:
@@ -1555,15 +1555,15 @@ async def _proxy(path: str, request: Request):
     cands, held = _admit(model, session, pin, 0)
     if held is None and not cands and not _local() and not _usable_accounts():
         # nothing can ever start: answer now instead of holding the request until the autoscale wait expires
-        return JSONResponse({"error": {"message": "kllm: no Kaggle account is set up, so no model can start. Add your "
+        return JSONResponse({"error": {"message": "cllm: no Kaggle account is set up, so no model can start. Add your "
                                                   f"Kaggle token in the panel: {common.relay_base(cfg())}/admin",
                                        "type": "no_account"}}, status_code=503)
     if held is None and not cands and not sset["enabled"]:
         cands = _local()                     # manual mode, nothing running: local fallback
         held = None
         if not cands:
-            return JSONResponse({"error": {"message": f"kllm: nothing is serving '{model}'. Launch it from the panel "
-                                                      f"({common.relay_base(cfg())}/admin), run `kllm up --model {model}`,"
+            return JSONResponse({"error": {"message": f"cllm: nothing is serving '{model}'. Launch it from the panel "
+                                                      f"({common.relay_base(cfg())}/admin), run `cllm up --model {model}`,"
                                                       " or enable autoscale.", "type": "no_backend"}}, status_code=503)
         label, resp = await _open(cands, request, send_body, path, session)
     elif held is None:
@@ -1574,15 +1574,15 @@ async def _proxy(path: str, request: Request):
         cands, held = await _admit_wait(model, session, pin, t_arrive, sset, request=request)
         if held is None:
             why = _model_broken(model)
-            msg = (f"kllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}" if why
-                   else f"kllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
+            msg = (f"cllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}" if why
+                   else f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
             return JSONResponse({"error": {"message": msg, "type": "no_capacity"}}, status_code=503)
         label, resp = await _open(cands, request, send_body, path, session, held=held)
     else:
         label, resp = await _open(cands, request, send_body, path, session, held=held)
 
     if label is None:
-        return JSONResponse({"error": {"message": f"kllm: all backends unreachable ({'; '.join(resp)}).",
+        return JSONResponse({"error": {"message": f"cllm: all backends unreachable ({'; '.join(resp)}).",
                                        "type": "all_down"}}, status_code=502)
 
     while collect and resp.status_code == 200 and \
@@ -1598,7 +1598,7 @@ async def _proxy(path: str, request: Request):
             if isinstance(out, dict):
                 if is_model_call and (reply_model := _reply_model(is_vision, requested_model, model)):
                     # Clients (llama.cpp's web UI among them) compare this string with /v1/models ids to
-                    # decide whether the model that answered is still available: report the id kllm routed
+                    # decide whether the model that answered is still available: report the id cllm routed
                     # to, never the backend's own name (llama-server answers with its GGUF filename).
                     out["model"] = reply_model
                 for ch in (out.get("choices") or []):
@@ -1611,7 +1611,7 @@ async def _proxy(path: str, request: Request):
                         m["content"] = paras[-1] if paras else cleaned
                 meter.absorb(out)
             meter.close(status)
-            return JSONResponse(out, status_code=status, headers={"x-kllm-backend": label})
+            return JSONResponse(out, status_code=status, headers={"x-cllm-backend": label})
 
         # Upstream stream failed mid-collection (e.g. dropped stream, 502/504):
         _mark_bad(label, f"stream error HTTP {status}")
@@ -1625,7 +1625,7 @@ async def _proxy(path: str, request: Request):
             cands, _ = _admit(model, session, pin, 0)
             cands = [c for c in cands if c[0] != label and c[0] not in _bad]
         if not cands:
-            return JSONResponse(out, status_code=status, headers={"x-kllm-backend": label})
+            return JSONResponse(out, status_code=status, headers={"x-cllm-backend": label})
         label, resp = await _open(cands, request, send_body, path, session)
         if label is None:
             return JSONResponse(out, status_code=status)
@@ -1636,12 +1636,12 @@ async def _proxy(path: str, request: Request):
         if ctx_msg:
             await resp.aclose(); ROUTER.end(label)
             return JSONResponse({"type": "error", "error": {"type": "invalid_request_error", "message": ctx_msg}},
-                                status_code=400, headers={"x-kllm-backend": label})
+                                status_code=400, headers={"x-cllm-backend": label})
         # not an overflow: hand the already-read body back unchanged
         await resp.aclose(); ROUTER.end(label)
-        return Response(content=raw, status_code=400, media_type="application/json", headers={"x-kllm-backend": label})
+        return Response(content=raw, status_code=400, media_type="application/json", headers={"x-cllm-backend": label})
     resp_headers = {k: v for k, v in resp.headers.items() if k.lower() not in HOP_BY_HOP}
-    resp_headers["x-kllm-backend"] = label
+    resp_headers["x-cllm-backend"] = label
     meter = _Meter(label, path, payload, t_arrive, client=_client_kind(request))
     if prefix_info: meter.rec["prefix"] = prefix_info
     return StreamingResponse(_pump(resp, meter, path, label, model_override=_reply_model(is_vision, requested_model, model) if is_model_call else None, session=session), status_code=resp.status_code,
@@ -1677,7 +1677,7 @@ STALL_SECONDS = 1800  # 30 min stall timeout: allows massive 100K+ token cold pr
 
 def _reply_model(is_vision, requested_model, model):
     """The model name a reply reports. A vision request answered by the image-description fallback keeps the name the
-    client asked for (the fallback is an implementation detail); everything else reports the model kllm routed to."""
+    client asked for (the fallback is an implementation detail); everything else reports the model cllm routed to."""
     if is_vision and requested_model:
         return requested_model
     return model or None
@@ -1709,7 +1709,7 @@ async def _pump(r, meter, path, label, model_override=None, session=None):
                     if not done:
                         if not sse or time.time() - t_last_chunk > STALL_SECONDS:
                             raise asyncio.TimeoutError()
-                        yield b": kllm: prefilling\n\n"
+                        yield b": cllm: prefilling\n\n"
                         continue
                     task, pending = pending, None
                     chunk = task.result()          # StopAsyncIteration / httpx errors propagate as before
@@ -1726,7 +1726,7 @@ async def _pump(r, meter, path, label, model_override=None, session=None):
                 why = "stalled" if isinstance(e, asyncio.TimeoutError) else "connection lost"
                 _mark_bad(label, why)
                 if sse and (path in MSG_PATHS or path in CHAT_PATHS):
-                    yield _sse_error(path, f"kllm: backend {label} {why} mid-response; please retry")
+                    yield _sse_error(path, f"cllm: backend {label} {why} mid-response; please retry")
                 if meter:
                     meter.saw_end = True            # error already reported to the client
                 break
@@ -1746,7 +1746,7 @@ async def _pump(r, meter, path, label, model_override=None, session=None):
                     meter.feed(b"\n")
                 if not meter.saw_end:
                     _mark_bad(label, "stream cut short")
-                    yield _sse_error(path, f"kllm: backend {label} ended the response early; please retry")
+                    yield _sse_error(path, f"cllm: backend {label} ended the response early; please retry")
             elif meter.has_error:
                 _mark_bad(label, "error event in stream")
     finally:
@@ -1769,14 +1769,14 @@ def _deferred_stream(path, request, body, payload, model, session, pin, t_arrive
     it alive with SSE comments (ignored by every SSE parser) while waiting, then stream."""
     async def gen():
         starting = not _route(model, session, pin)
-        yield (f": kllm: starting {model} on Kaggle; this request continues automatically\n\n" if starting
-               else f": kllm: all {model} slots busy; queued\n\n").encode()
+        yield (f": cllm: starting {model} on Kaggle; this request continues automatically\n\n" if starting
+               else f": cllm: all {model} slots busy; queued\n\n").encode()
         q = asyncio.Queue()
         last = {"t": time.time()}
         async def tick():
             if time.time() - last["t"] >= 5:
                 last["t"] = time.time()
-                await q.put(f": kllm: waiting ({int(time.time() - t_arrive)}s)\n\n".encode())
+                await q.put(f": cllm: waiting ({int(time.time() - t_arrive)}s)\n\n".encode())
         task = asyncio.ensure_future(_admit_wait(model, session, pin, t_arrive, sset, on_tick=tick, request=request))
         held_to_release = None
         active_label = None
@@ -1790,14 +1790,14 @@ def _deferred_stream(path, request, body, payload, model, session, pin, t_arrive
             cands, held = task.result()
             if held is None:
                 why = _model_broken(model)
-                yield _sse_error(path, f"kllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}"
-                                 if why else f"kllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
+                yield _sse_error(path, f"cllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}"
+                                 if why else f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
                 return
             held_to_release = held
             label, resp = await _open(cands, request, body, path, session, held=held)
             held_to_release = None
             if label is None:
-                yield _sse_error(path, "kllm: backend unreachable: " + "; ".join(resp))
+                yield _sse_error(path, "cllm: backend unreachable: " + "; ".join(resp))
                 return
             active_label = label
             active_resp = resp
@@ -1811,7 +1811,7 @@ def _deferred_stream(path, request, body, payload, model, session, pin, t_arrive
                     active_resp = None
                 print(f"[RELAY ERROR] {label} {resp.status_code}: {detail}", flush=True)
                 ctx_msg = _anthropic_ctx_error(detail) if resp.status_code == 400 else None
-                yield _sse_error(path, ctx_msg or f"kllm: backend error {resp.status_code}: {detail}")
+                yield _sse_error(path, ctx_msg or f"cllm: backend error {resp.status_code}: {detail}")
                 return
             active_label = None
             active_resp = None
@@ -1831,7 +1831,7 @@ def _deferred_stream(path, request, body, payload, model, session, pin, t_arrive
                 except Exception:
                     pass
     return StreamingResponse(gen(), status_code=200, media_type="text/event-stream",
-                             headers={"x-kllm-backend": "queued", "cache-control": "no-cache"})
+                             headers={"x-cllm-backend": "queued", "cache-control": "no-cache"})
 
 
 async def _collect_text(resp, label):
@@ -1891,10 +1891,10 @@ def _compaction_stream(path, request, body, payload, model, session, pin, t_arri
     backend itself, validates that a <summary> came back, retries (waiting out tunnel recovery / cold start) up to 4 times, keeps
     the client connection alive with SSE comments, and only then hands Claude Code the finished text as a normal stream."""
     async def gen():
-        yield b": kllm: compacting; the relay manages this call and retries on backend loss\n\n"
-        msg_id = "msg_kllm_compact_" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:12]
+        yield b": cllm: compacting; the relay manages this call and retries on backend loss\n\n"
+        msg_id = "msg_cllm_compact_" + hashlib.sha1(str(time.time()).encode()).hexdigest()[:12]
         yield _sse("message_start", {"type": "message_start", "message": {
-            "id": msg_id, "type": "message", "role": "assistant", "model": model or "kllm", "content": [],
+            "id": msg_id, "type": "message", "role": "assistant", "model": model or "cllm", "content": [],
             "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}}})
         yield _sse("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
         best, usage, last_err = "", {}, None
@@ -1905,7 +1905,7 @@ def _compaction_stream(path, request, body, payload, model, session, pin, t_arri
             async def tick():
                 if time.time() - last["t"] >= 5:
                     last["t"] = time.time()
-                    await q.put(f": kllm: compaction waiting for a backend ({int(time.time() - t_arrive)}s, attempt {attempt})\n\n".encode())
+                    await q.put(f": cllm: compaction waiting for a backend ({int(time.time() - t_arrive)}s, attempt {attempt})\n\n".encode())
             task = asyncio.ensure_future(_admit_wait(model, session, pin, t_arrive, sset, on_tick=tick, request=request))
             held = None
             ctask = None
@@ -1934,7 +1934,7 @@ def _compaction_stream(path, request, body, payload, model, session, pin, t_arri
                 while not ctask.done():
                     await asyncio.wait({ctask}, timeout=5)
                     if not ctask.done():
-                        yield b": kllm: compacting\n\n"
+                        yield b": cllm: compacting\n\n"
                 text, u, err = ctask.result()
                 ok = err is None and "<summary>" in text and "</summary>" in text
                 attempts.append({"n": attempt, "backend": label, "mode": "fast" if use_fast else "flat",
@@ -1963,7 +1963,7 @@ def _compaction_stream(path, request, body, payload, model, session, pin, t_arri
             m.rec.update(attempts=attempts, error=last_err)
             m.close(503)
             yield _sse("error", {"type": "error", "error": {"type": "overloaded_error",
-                                                              "message": f"kllm: compaction could not be completed ({last_err}); please retry"}})
+                                                              "message": f"cllm: compaction could not be completed ({last_err}); please retry"}})
             return
         if last_err:
             print(f"[RELAY] compaction returning best-effort text after retries ({last_err})", flush=True)
@@ -1976,7 +1976,7 @@ def _compaction_stream(path, request, body, payload, model, session, pin, t_arri
         m.rec.update(new_in=usage.get("input_tokens"), out=usage.get("output_tokens"), text_chars=len(best), attempts=attempts)
         m.close(200)
     return StreamingResponse(gen(), status_code=200, media_type="text/event-stream",
-                             headers={"x-kllm-backend": "compaction", "cache-control": "no-cache"})
+                             headers={"x-cllm-backend": "compaction", "cache-control": "no-cache"})
 
 
 # ---- warm handoff: sessions survive the 12 h kernel cap (and crashes) without a cold cache ----
@@ -2319,26 +2319,26 @@ async def _proxy_media(path: str, request: Request):
     model, err = media.resolve_media_model(path, payload.get("model"), _registry(),
                                            [b["model"] for b in _backends()], cfg())
     if err:
-        return _media_error(400, "kllm: " + err, "model_not_found")
-    pin = request.headers.get("x-kllm-backend")
+        return _media_error(400, "cllm: " + err, "model_not_found")
+    pin = request.headers.get("x-cllm-backend")
     sset = scheduler.settings(cfg())
     cands, held = _media_admit(model, pin)
     if held is None:
         starting = any(p.get("model_key") == model for p in (state().get("pending") or {}).values())
         if not cands and not sset["enabled"] and not starting:
-            return _media_error(503, f"kllm: nothing is serving '{model}'. Run `kllm up --model {model}` "
+            return _media_error(503, f"cllm: nothing is serving '{model}'. Run `cllm up --model {model}` "
                                      "or enable autoscale.", "no_backend")
         cands, held = await _media_wait(model, pin, t_arrive, sset)
         if held is None:
-            return _media_error(503, f"kllm: no capacity for '{model}' within {sset['max_wait_seconds']}s",
+            return _media_error(503, f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s",
                                 "no_capacity")
     label, resp = await _media_open(cands, request, body, path, held)
     if label is None:
-        return _media_error(502, f"kllm: all backends unreachable ({'; '.join(resp)}).", "all_down")
+        return _media_error(502, f"cllm: all backends unreachable ({'; '.join(resp)}).", "all_down")
     Rclient = _client_kind(request)
     ROUTER.note_client(Rclient)
     headers = {k: v for k, v in resp.headers.items() if k.lower() not in HOP_BY_HOP}
-    headers["x-kllm-backend"] = label
+    headers["x-cllm-backend"] = label
     rec = {"ts": int(t_arrive), "backend": label, "path": "/" + path, "model": model,
            "kind": media.MEDIA_PATHS[path], "client": Rclient}
     return StreamingResponse(_media_pump(resp, label, rec, t_arrive, payload), status_code=resp.status_code, headers=headers,

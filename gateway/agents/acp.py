@@ -1,10 +1,10 @@
-"""Minimal Agent Client Protocol client: kllm is the client, the harness is the agent (JSON-RPC 2.0 over stdio).
+"""Minimal Agent Client Protocol client: cllm is the client, the harness is the agent (JSON-RPC 2.0 over stdio).
 
 Method names follow @agentclientprotocol/sdk 1.2 (protocol version 1): initialize, session/new, session/load,
 session/prompt, session/cancel (notification), session/set_config_option, session/set_model; the agent sends
 session/update notifications and session/request_permission requests back.
 
-kllm advertises no fs or terminal capability, so the harness does its own file and shell work and asks kllm only
+cllm advertises no fs or terminal capability, so the harness does its own file and shell work and asks cllm only
 for permission. That is the hook for Ask mode and for the hard rules in Skip mode.
 """
 import asyncio, json, os, signal
@@ -86,7 +86,7 @@ class AcpClient:
                 outcome = {"outcome": "cancelled"}
             await self._respond(rid, {"outcome": outcome})
         else:
-            await self._respond(rid, error={"code": -32601, "message": f"kllm does not implement {method}"})
+            await self._respond(rid, error={"code": -32601, "message": f"cllm does not implement {method}"})
 
     async def _read(self):
         try:
@@ -138,7 +138,7 @@ class AcpClient:
         self.info = await self.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
-            "clientInfo": {"name": "kllm", "version": "1"}}, timeout) or {}
+            "clientInfo": {"name": "cllm", "version": "1"}}, timeout) or {}
         return self.info
 
     async def new_session(self, cwd, mcp_servers=(), timeout=120):

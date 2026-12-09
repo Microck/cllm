@@ -7,10 +7,10 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OPENCODE_TEMPLATE = ROOT / "clients" / "opencode.jsonc"
-# The developer's own opencode config is checked only on request (KLLM_CHECK_USER_CONFIG=1): it is machine state,
+# The developer's own opencode config is checked only on request (CLLM_CHECK_USER_CONFIG=1): it is machine state,
 # not part of the repo, and a contributor's personal limits must not fail the suite.
 USER_OPENCODE_CONFIG = (pathlib.Path(os.path.expanduser("~")) / ".config" / "opencode" / "opencode.jsonc"
-                        if os.environ.get("KLLM_CHECK_USER_CONFIG") == "1" else pathlib.Path("/nonexistent/opencode.jsonc"))
+                        if os.environ.get("CLLM_CHECK_USER_CONFIG") == "1" else pathlib.Path("/nonexistent/opencode.jsonc"))
 MODELS_YAML = ROOT / "models.yaml"
 SCHEMA_FIXTURE = ROOT / "tests" / "fixtures" / "opencode_schema.json"
 
@@ -79,9 +79,9 @@ def test_template_jsonc_valid():
     data = load_jsonc(OPENCODE_TEMPLATE)
     assert "$schema" in data
     assert "provider" in data
-    assert "kllm" in data["provider"]
-    assert data["provider"]["kllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
-    assert "models" in data["provider"]["kllm"]
+    assert "cllm" in data["provider"]
+    assert data["provider"]["cllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
+    assert "models" in data["provider"]["cllm"]
 
 
 def test_user_config_valid():
@@ -89,9 +89,9 @@ def test_user_config_valid():
         pytest.skip(f"User opencode config {USER_OPENCODE_CONFIG} does not exist in this environment")
     data = load_jsonc(USER_OPENCODE_CONFIG)
     assert "provider" in data
-    assert "kllm" in data["provider"]
-    assert data["provider"]["kllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
-    assert "models" in data["provider"]["kllm"]
+    assert "cllm" in data["provider"]
+    assert data["provider"]["cllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
+    assert "models" in data["provider"]["cllm"]
 
 
 @pytest.mark.parametrize(
@@ -106,12 +106,12 @@ def test_models_coverage_and_attributes(config_path, is_user_config, models_regi
         pytest.skip(f"User opencode config {config_path} does not exist in this environment")
 
     data = load_jsonc(config_path)
-    configured_models = data["provider"]["kllm"]["models"]
+    configured_models = data["provider"]["cllm"]["models"]
 
     # Dynamic alias routed to active model must exist
-    assert "kllm" in configured_models
-    assert configured_models["kllm"]["tool_call"] is True
-    assert configured_models["kllm"]["limit"]["context"] >= 262144
+    assert "cllm" in configured_models
+    assert configured_models["cllm"]["tool_call"] is True
+    assert configured_models["cllm"]["limit"]["context"] >= 262144
 
     for model_id, meta in models_registry.items():
         if meta.get("kind") in ("image", "video"):

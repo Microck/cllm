@@ -3,7 +3,7 @@ models, config, diagnostics. Kept out of relay.py: relay.include_router()s `make
 before its catch-all proxy route, and passes itself in so handlers can use the live ROUTER / state.
 
 Everything here is local-only (gateway/auth.py refuses /admin to remote callers) and additionally
-guarded against browsers on other sites: state-changing calls need the `X-Kllm-Panel` header (a
+guarded against browsers on other sites: state-changing calls need the `X-Cllm-Panel` header (a
 cross-site page cannot set it without a CORS preflight, which is never granted) and the Host header
 must be a local name (DNS rebinding).
 """
@@ -29,7 +29,7 @@ AUTOSCALE_SPEC = {
     "max_queued_per_model": ("int", 1, 5),
 }
 MODEL_FIELDS = {"ctx", "vram_gb", "desc", "args", "tags", "quant", "file", "template", "hf", "opts"}
-KEEP_HEADER = "x-kllm-panel"
+KEEP_HEADER = "x-cllm-panel"
 
 
 class Bad(Exception):
@@ -73,7 +73,7 @@ DOCTOR_LINE = re.compile(r"^\s{2}(OK|FAIL)\s+(.*?)(?:\s{2,}|\s*$)(.*)$")
 
 
 def parse_doctor(lines):
-    """`kllm doctor` output -> [{ok, name, detail, fix}] and the summary line."""
+    """`cllm doctor` output -> [{ok, name, detail, fix}] and the summary line."""
     checks, summary = [], None
     for raw in lines:
         raw = raw.rstrip("\n")
@@ -93,7 +93,7 @@ def start_doctor(cmd=None, env=None):
             return False
         DOCTOR.update(running=True, started=time.time(), finished=0, lines=[], summary=None, rc=None)
     cmd = cmd or [sys.executable, "-m", "gateway.cli", "doctor"]
-    env = env or dict(os.environ, KLLM_ROOT=str(common.ROOT), PYTHONUNBUFFERED="1",
+    env = env or dict(os.environ, CLLM_ROOT=str(common.ROOT), PYTHONUNBUFFERED="1",
                       PYTHONPATH=os.pathsep.join(filter(None, [str(common.PKG_ROOT), os.environ.get("PYTHONPATH")])))
     def run():
         try:
@@ -121,13 +121,13 @@ def doctor_status():
 
 
 # ---- service log ----------------------------------------------------------------------------------------
-LOG_UNITS = {"kllm", "kllm-relay", "kllm-supervisor", "kllm-litellm"}
+LOG_UNITS = {"cllm", "cllm-relay", "cllm-supervisor", "cllm-litellm"}
 
 
-def service_log(n=200, unit="kllm"):
+def service_log(n=200, unit="cllm"):
     """Last n lines of the service log: journalctl --user (read only), else <root>/logs/serve.log."""
     n = max(10, min(int(n), 1000))
-    unit = unit if unit in LOG_UNITS else "kllm"
+    unit = unit if unit in LOG_UNITS else "cllm"
     try:
         r = subprocess.run(["journalctl", "--user", "-u", unit, "-n", str(n), "--no-pager", "-o", "short-iso"],
                            capture_output=True, text=True, timeout=10)
@@ -143,7 +143,7 @@ def service_log(n=200, unit="kllm"):
         return {"source": str(f), "lines": lines[-n:]}
     except OSError:
         return {"source": None, "lines": [], "note": "no journal entries for this unit and no logs/serve.log "
-                "(is `kllm serve` running as a service? try: journalctl --user -u kllm)"}
+                "(is `cllm serve` running as a service? try: journalctl --user -u cllm)"}
 
 
 # ---- alerts ---------------------------------------------------------------------------------------------
@@ -161,7 +161,7 @@ def compute_alerts(cfg, state, demand, supervisor_on, now=None, models=None):
         add("all-disabled", "crit", "Every account is disabled: nothing can be launched.", "accounts")
     if (s["enabled"] or s["min_backends"]) and not supervisor_on:
         add("supervisor", "crit", "Supervisor is not running: nothing starts, stops or fails over. "
-            "Run `kllm serve` (or install the service).", "dashboard")
+            "Run `cllm serve` (or install the service).", "dashboard")
     pool_left = 0.0
     metered = [a for a in enabled if common.kaggle_metered(a["name"], cfg)]      # Colab has no weekly hours
     for a in metered:
@@ -220,7 +220,7 @@ def compute_alerts(cfg, state, demand, supervisor_on, now=None, models=None):
 
 # ---- helpers --------------------------------------------------------------------------------------------
 def account_allowed(cfg, name):
-    """config.yaml account_allow_prefixes (for example [kg]): the only accounts kllm may launch on."""
+    """config.yaml account_allow_prefixes (for example [kg]): the only accounts cllm may launch on."""
     allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
     return not allow or any(str(name).startswith(p) for p in allow)
 
@@ -376,19 +376,19 @@ def make_router(R):
         host = (request.headers.get("host") or "").strip()
         hostname = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
         if hostname.lower() not in allowed:
-            raise HTTPException(403, "kllm panel: unexpected Host header")
+            raise HTTPException(403, "cllm panel: unexpected Host header")
         if request.method not in ("GET", "HEAD", "OPTIONS") and not request.headers.get(KEEP_HEADER):
-            raise HTTPException(403, f"kllm panel: missing {KEEP_HEADER} header")
-        agent = request.headers.get("x-kllm-agent-session")
-        if agent:                                   # a call from inside a kllm Agents session: scope and log it
+            raise HTTPException(403, f"cllm panel: missing {KEEP_HEADER} header")
+        agent = request.headers.get("x-cllm-agent-session")
+        if agent:                                   # a call from inside a cllm Agents session: scope and log it
             from .agents.runtime import MANAGER
             level = MANAGER.access().get("api", "read")
             write = request.method not in ("GET", "HEAD", "OPTIONS")
             allowed = level == "full" or (level == "read" and not write)
-            MANAGER.kllm_action(agent, request.headers.get("x-kllm-agent-worker"),
+            MANAGER.cllm_action(agent, request.headers.get("x-cllm-agent-worker"),
                                 f"{request.method} {request.url.path}", allowed, via="api")
             if not allowed:
-                raise HTTPException(403, f"kllm Agents access for the admin API is '{level}': "
+                raise HTTPException(403, f"cllm Agents access for the admin API is '{level}': "
                                          "change it on the Access page")
 
     r = APIRouter(dependencies=[Depends(guard)])
@@ -409,7 +409,7 @@ def make_router(R):
         R._cfg["mtime"] = 0
 
     def supervisor_on():
-        return R.INPROC["supervisor"] or R._svc_active("kllm-supervisor")
+        return R.INPROC["supervisor"] or R._svc_active("cllm-supervisor")
 
     def guarded(fn):
         """Turn Bad(...) into a JSON error response."""
@@ -1192,7 +1192,7 @@ def make_router(R):
     @r.get("/admin/api/update")
     @guarded
     async def api_update(request: Request):
-        """Is a newer kllm on PyPI? Cached for a day; off when update_check is false."""
+        """Is a newer cllm on PyPI? Cached for a day; off when update_check is false."""
         from . import updates
         if not updates.enabled(R.cfg_fresh()):
             return {"enabled": False, "update_available": False}
@@ -1207,7 +1207,7 @@ def make_router(R):
     @r.post("/admin/api/config/rotate-key")
     @guarded
     async def api_rotate_key(request: Request):
-        key = "sk-kllm-" + secrets.token_urlsafe(24)
+        key = "sk-cllm-" + secrets.token_urlsafe(24)
         R._set_config_value("gateway_api_key", key)
         note = ""
         try:
@@ -1306,7 +1306,7 @@ def make_router(R):
 
     @r.get("/admin/api/logs/service")
     @guarded
-    async def api_service_log(request: Request, n: int = 200, unit: str = "kllm"):
+    async def api_service_log(request: Request, n: int = 200, unit: str = "cllm"):
         return await asyncio.to_thread(service_log, n, unit)
 
     @r.get("/admin/api/logs/requests")
@@ -1320,7 +1320,7 @@ def make_router(R):
     @guarded
     async def api_log_csv(request: Request):
         f = explorer_filters(request)
-        name = "kllm-requests-" + time.strftime("%Y%m%d-%H%M") + ".csv"
+        name = "cllm-requests-" + time.strftime("%Y%m%d-%H%M") + ".csv"
         return StreamingResponse(metrics.csv_rows(f), media_type="text/csv",
                                  headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

@@ -1,6 +1,6 @@
-# kllm — Kaggle GPU as a local LLM gateway. Single source of truth.
-# `kllm init` writes this file for you. Edit values here; `kllm` reads it at runtime
-# (most settings hot-reload; restart `kllm serve` after changing ports).
+# cllm — Kaggle GPU as a local LLM gateway. Single source of truth.
+# `cllm init` writes this file for you. Edit values here; `cllm` reads it at runtime
+# (most settings hot-reload; restart `cllm serve` after changing ports).
 
 # ---- Kaggle accounts (rotation pool) ----------------------------------------
 # Use your own Kaggle account(s) and follow Kaggle's Terms of Service (kaggle.com/terms): Kaggle allows one
@@ -17,7 +17,7 @@
 #
 # Runtime provider per account (`provider:`; an entry without one is a Kaggle account):
 #   colab   one GPU per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
-#           (the CLI's --auth) and `gpu: T4|L4|A100|H100|G4` (default L4). Uses Colab compute units, not Kaggle quota. `kllm init` adds it by
+#           (the CLI's --auth) and `gpu: T4|L4|A100|H100|G4` (default L4). Uses Colab compute units, not Kaggle quota. `cllm init` adds it by
 #           default. POSIX hosts only (OpenSSH).
 #   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
 #   - {name: colab, provider: colab, auth: adc}
@@ -28,13 +28,13 @@ accounts:
   - {name: kg1, user: your-kaggle-username, kaggle_json: ~/.kaggle/kaggle.json}
   - {name: kg2, user: teammate-username, kaggle_json: ~/.kaggle/kaggle-2.json}   # optional: an account you may use
 
-# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to kllm / on PATH
-kernel_slug: kllm-server        # stable slug per account; re-push = relaunch
+# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to cllm / on PATH
+kernel_slug: cllm-server        # stable slug per account; re-push = relaunch
 
 # ---- Serving --------------------------------------------------------------
 default_model: qwen3.6-35b-abliterated
 gateway_api_key: sk-change-me                # required from any non-local caller (tunnel, LAN); 127.0.0.1 needs none
-# hf_token: hf_...                          # optional HuggingFace read token: gated repos for `kllm add` and kernel downloads
+# hf_token: hf_...                          # optional HuggingFace read token: gated repos for `cllm add` and kernel downloads
 # default_image_model: sdxl-turbo           # optional: which model answers /v1/images/generations when "model" is omitted
 # default_video_model: wan2.1-i2v-14b        # same for /v1/videos/generations
 desired_pool: 0                     # how many models to keep running at all times (0 = manual).
@@ -60,12 +60,12 @@ autoscale:
   max_wait_seconds: 1200        # how long a request may wait for a backend to start
 
 # ---- Local endpoints ------------------------------------------------------
-update_check: true                  # check PyPI for a newer kllm once a day (no data sent); `kllm update` upgrades
+update_check: true                  # check PyPI for a newer cllm once a day (no data sent); `cllm update` upgrades
 relay_host: 127.0.0.1
 relay_port: 8080                    # the stable endpoint everything local points at
-litellm_enabled: false              # OPTIONAL LiteLLM proxy (pip install 'kllm[litellm]'): off = OpenAI clients use the relay directly
+litellm_enabled: false              # OPTIONAL LiteLLM proxy (pip install 'cllm[litellm]'): off = OpenAI clients use the relay directly
 litellm_port: 4000                  # only used when litellm_enabled
-remote_enabled: false               # true: `kllm serve` keeps a public cloudflared tunnel up (downloaded on demand)
+remote_enabled: false               # true: `cllm serve` keeps a public cloudflared tunnel up (downloaded on demand)
 webui_port: 3000
 
 # Optional last-resort fallback: a llama-server you run yourself on this machine. When enabled and no Kaggle
@@ -81,9 +81,9 @@ local_fallback:
 #        posted to unguessable ntfy topics, so the relay sees random bytes and forged messages are dropped.
 #        ntfy.sh is free and needs no account; set ntfy_server to use your own ntfy instance instead.
 #   gist: a private GitHub Gist you own. Needs a classic token with only the gist scope, which is then baked
-#        into each kernel. `kllm init --github-token <token>` sets it up.
+#        into each kernel. `cllm init --github-token <token>` sets it up.
 rendezvous: ntfy
-rendezvous_secret: CHANGE_ME_GENERATED_BY_KLLM_INIT
+rendezvous_secret: CHANGE_ME_GENERATED_BY_CLLM_INIT
 # ntfy_server: https://ntfy.sh
 # gist_id: YOUR_PRIVATE_GIST_ID
 # gist_user: YOUR_GITHUB_USER
@@ -92,7 +92,7 @@ rendezvous_secret: CHANGE_ME_GENERATED_BY_KLLM_INIT
 # ---- Tunnel ---------------------------------------------------------------
 tunnel: cloudflared                 # Kaggle -> PC: zero-config quick tunnel (random trycloudflare URL, no account)
 
-# ---- kllm-swarm: Distributed MoE Pipeline ---------------------------------
+# ---- cllm-swarm: Distributed MoE Pipeline ---------------------------------
 # Enables multi-account pipeline parallelism across 6-8 Kaggle nodes for 200B-671B models.
 swarm:
   enabled: false                      # enable to orchestrate multi-node pipeline rings

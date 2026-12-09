@@ -3,8 +3,8 @@
 Kaggle runs a pushed kernel on its own; Colab has no push. A Colab runtime lives only while a client holds it, so
 each launch starts a small detached runner (`python -m gateway.colab`) that:
   1. allocates the session (`colab new -s NAME --gpu GPU`), retrying only while that GPU pool is full,
-  2. opens one SSH connection through `colab ssh --proxy-mode --rm`, copies the SAME rendered kernel kllm pushes to
-     Kaggle into /content/kllm and runs it; from then on the kernel announces itself over rendezvous and opens its
+  2. opens one SSH connection through `colab ssh --proxy-mode --rm`, copies the SAME rendered kernel cllm pushes to
+     Kaggle into /content/cllm and runs it; from then on the kernel announces itself over rendezvous and opens its
      tunnel exactly like on Kaggle, so the relay, supervisor, rotation and idle stop need no Colab-specific code,
   3. always stops its own session when the kernel exits, the connection drops, or it is told to stop.
 Capacity policy stays in the scheduler: a runner waiting for a GPU shows as QUEUED, and the planner cancels or keeps
@@ -20,7 +20,7 @@ RETRY_SECONDS = 30            # between allocation attempts while the pool is fu
 # Only these mean "no GPU free right now" (HTTP 502/503/504 while allocating, an explicit refusal, a timeout).
 # Anything else (sign-in, entitlement) fails at once: retrying cannot fix it.
 CAPACITY_ERROR = re.compile(r"while allocating|Allocation refused|Service Unavailable|timed out", re.I)
-WORKDIR = "/content/kllm"     # what the kernel uses instead of /kaggle/working
+WORKDIR = "/content/cllm"     # what the kernel uses instead of /kaggle/working
 
 _children = {}                # pid -> Popen for runners this process started
 # (binary, auth) -> (monotonic timestamp, live names or None). One `colab sessions` call answers status() for every
@@ -77,7 +77,7 @@ def _ssh_argv(session, keydir):
     key = str(keydir / "key")
     proxy = shlex.join(session.cli("ssh", "--proxy-mode", "--gpu", session.gpu, "--rm", "-s", session.name, "-i", key))
     # The kernel arrives on stdin: one connection both delivers it and keeps the runtime alive (Colab releases a
-    # --rm session when this connection ends, so nothing outlives kllm by accident).
+    # --rm session when this connection ends, so nothing outlives cllm by accident).
     remote = f"mkdir -p {WORKDIR} && cat > {WORKDIR}/server_kernel.py && exec python3 -u {WORKDIR}/server_kernel.py"
     return ["ssh", "-T", "-F", "/dev/null", "-i", key, "-o", "IdentitiesOnly=yes",
             "-o", f"ProxyCommand={proxy}",
@@ -88,7 +88,7 @@ def _ssh_argv(session, keydir):
 
 def run_session(session, kernel_source):
     """Allocate, run the kernel over SSH until it exits, and release the session in every case. Returns the exit code."""
-    keydir = pathlib.Path(tempfile.mkdtemp(prefix="kllm-colab-"))
+    keydir = pathlib.Path(tempfile.mkdtemp(prefix="cllm-colab-"))
     ssh = None
     old = {s: signal.signal(s, _raise_stop) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     try:
@@ -125,7 +125,7 @@ def _stop_session(session):
 # ---- provider interface (called by the orchestrator / supervisor) --------------------------
 def start(acct, kernel_path, log_path):
     """Start a detached runner for one launch. Returns (ok, message, fields for the launch record)."""
-    session = session_for(acct, f"kllm-{acct['name']}-{secrets.token_hex(4)}")
+    session = session_for(acct, f"cllm-{acct['name']}-{secrets.token_hex(4)}")
     if not shutil.which(session.colab_bin):
         return False, "colab CLI not found: install google-colab-cli and sign in (`colab new` once)", {}
     pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ def stop(acct, record):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m gateway.colab", description="kllm Colab session runner")
+    ap = argparse.ArgumentParser(prog="python -m gateway.colab", description="cllm Colab session runner")
     ap.add_argument("--session", required=True)
     ap.add_argument("--auth", default="oauth2")
     ap.add_argument("--gpu", default="L4")

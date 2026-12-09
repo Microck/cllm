@@ -1,4 +1,4 @@
-"""kllm-swarm: Distributed MoE Pipeline & Userspace Packet Switch.
+"""cllm-swarm: Distributed MoE Pipeline & Userspace Packet Switch.
 
 Provides multi-node pipeline parallelism across independent Kaggle GPU kernels,
 dynamic speculative drafting, Q8_0 activation quantization, and low-latency WebSocket routing.

@@ -1,11 +1,11 @@
-"""Kaggle account management shared by `kllm account ...` and the panel API.
+"""Kaggle account management shared by `cllm account ...` and the panel API.
 
 add_account() turns pasted Kaggle credentials into a working account: a private credentials dir (mode 600),
 a check against Kaggle, and a line in config.yaml's accounts list that says where the credentials are. It accepts
 either kind of Kaggle credential:
   - an API token, KGAT_<32 hex> (kaggle.com > Settings > API Tokens), stored as <home>/.kaggle/access_token
   - the contents of a classic kaggle.json ({"username": ..., "key": ...}), stored as <home>/.kaggle/kaggle.json
-On Linux/macOS a `kgN` wrapper script is also written for using the kaggle CLI by hand (never needed by kllm).
+On Linux/macOS a `kgN` wrapper script is also written for using the kaggle CLI by hand (never needed by cllm).
 Only files this module created are ever removed again (remove_account(delete_credentials=True)).
 """
 import json, os, pathlib, re, stat, subprocess, sys
@@ -118,10 +118,10 @@ def add_account(token, name=None, cfg=None, run=None, log=lambda *a: None):
     out = (res.stdout or "") + "\n" + (res.stderr or "")
     broken = re.search(r"(ModuleNotFoundError|ImportError|SyntaxError|AttributeError)[^\n]*", res.stderr or "")
     if broken and (res.returncode != 0 or not re.search(r"username:\s*(\S+)", res.stdout or "")):
-        # kllm's own environment is broken (for example a kaggle release missing a dependency): say so, never
+        # cllm's own environment is broken (for example a kaggle release missing a dependency): say so, never
         # blame the user's token
-        fail("kllm could not run its Kaggle check (" + broken.group(0)[:160] + "). Your token was not tested. "
-             "Update kllm (kllm update) or report this at github.com/SANTHAN-KUMAR/kllm/issues.")
+        fail("cllm could not run its Kaggle check (" + broken.group(0)[:160] + "). Your token was not tested. "
+             "Update cllm (cllm update) or report this at github.com/Microck/cllm/issues.")
     m = re.search(r"username:\s*(\S+)", res.stdout or "")
     if not m or m.group(1) == "None":
         err_lines = [ln.strip() for ln in (res.stderr or "").splitlines() if ln.strip()]
@@ -175,7 +175,7 @@ def set_disabled(name, disabled):
 
 
 def removable_credentials(name):
-    """Credential files kllm itself created for this account (and that still exist)."""
+    """Credential files cllm itself created for this account (and that still exist)."""
     home, tok, wrapper = credential_paths(name)
     out = []
     if home.is_dir() and home.name.startswith(".kaggle_home"):

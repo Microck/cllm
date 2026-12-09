@@ -1,4 +1,4 @@
-# Open WebUI — the ChatGPT-style local chat UI. Talks straight to the kllm relay (:8080),
+# Open WebUI — the ChatGPT-style local chat UI. Talks straight to the cllm relay (:8080),
 # which talks to Kaggle. The container is not "local" to the relay, so it must send your
 # gateway_api_key (OPENAI_API_KEY below) and the relay must listen on an address the container
 # can reach (relay_host: 0.0.0.0 in config.yaml; keep the key set!). With the optional LiteLLM
@@ -8,7 +8,7 @@
 services:
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
-    container_name: kllm-webui
+    container_name: cllm-webui
     ports:
       - "3000:8080"
     environment:
@@ -19,8 +19,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - kllm-webui-data:/app/backend/data
+      - cllm-webui-data:/app/backend/data
     restart: unless-stopped
 
 volumes:
-  kllm-webui-data: {}
+  cllm-webui-data: {}

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" width="1280" height="380" role="img" aria-labelledby="t d">
-  <title id="t">kllm</title>
-  <desc id="d">kllm: free GPUs for your coding agent. Install with pipx install kllm-gateway. OpenAI and Anthropic API on localhost.</desc>
+  <title id="t">cllm</title>
+  <desc id="d">cllm: free GPUs for your coding agent. Install with pipx install cllm-gateway. OpenAI and Anthropic API on localhost.</desc>
   <defs>
     <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
       <path d="M64 0H0V64" fill="none" stroke="#151515" stroke-width="1"/>
@@ -25,14 +25,14 @@
   <g transform="translate(72 58)">
     <rect x="0" y="2" width="9" height="30" rx="4.5" fill="#ededed"/>
     <rect x="15.5" y="4" width="16" height="26" rx="6" fill="none" stroke="#8cc8ff" stroke-width="4.5"/>
-    <text x="46" y="28" class="w">kllm</text>
+    <text x="46" y="28" class="w">cllm</text>
   </g>
 
   <text x="68" y="188" class="h">Free GPUs for your coding agent.</text>
 
   <g transform="translate(72 248)">
     <rect width="404" height="58" rx="10" fill="#111111" stroke="#2e2e2e"/>
-    <text x="22" y="37" class="c"><tspan class="p">$ </tspan>pipx install kllm-gateway</text>
+    <text x="22" y="37" class="c"><tspan class="p">$ </tspan>pipx install cllm-gateway</text>
   </g>
   <text x="1208" y="272" class="m" text-anchor="end">OpenAI and Anthropic API on localhost</text>
   <text x="1208" y="300" class="m" text-anchor="end">Claude Code · opencode · any OpenAI client</text>

@@ -1,4 +1,4 @@
-/* kllm design tokens. Single source of truth for every colour, size, radius and timing in the UI.
+/* cllm design tokens. Single source of truth for every colour, size, radius and timing in the UI.
    Rule: no hex, rgb() or px value for colour, radius, shadow or duration may appear outside this file.
    Components reference these variables only. See BRAND_KIT.md for when to use each one. */
 

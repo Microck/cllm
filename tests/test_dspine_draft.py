@@ -84,7 +84,7 @@ def test_resolve_draft_model_helpers(tmp_path, monkeypatch):
 
 
 def test_render_kernel_preserves_custom_binary_and_draft_fields():
-    cfg = {"accounts": [{"name": "kg1", "user": "u"}], "kernel_slug": "kllm", "gist_id": "g",
+    cfg = {"accounts": [{"name": "kg1", "user": "u"}], "kernel_slug": "cllm", "gist_id": "g",
            "gist_token": "t", "gist_user": "x", "extra_server_args": []}
     m = common.resolve_model("qwen3.8-27b-dspine-test")
     bdir, ref = orch.render_kernel(cfg, "kg1", m, "key123", 3600)

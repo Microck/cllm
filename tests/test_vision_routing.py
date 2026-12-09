@@ -105,7 +105,7 @@ def test_qwen38_abliterated_vision_256k_routing():
 
     assert vision.is_vision_model(model_name) is True
     assert vision.is_vision_model(alias_name) is True
-    assert vision.is_vision_model(f"kllm/{model_name}") is True
+    assert vision.is_vision_model(f"cllm/{model_name}") is True
 
     b64 = _create_test_image_b64()
     payload = {

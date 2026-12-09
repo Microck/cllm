@@ -16,12 +16,12 @@ async function access(el) {
   const a = r.data.access;
   const LV = { off: "Off", read: "Read only", full: "Full" };
   const paint = () => {
-    render($("#ac-head", el), html`${a.cli === "full" ? "Agents have full access." : a.cli === "read" ? "Agents can read kllm." : "Agents cannot use kllm."}<br><span>Every kllm action is logged.</span>`);
+    render($("#ac-head", el), html`${a.cli === "full" ? "Agents have full access." : a.cli === "read" ? "Agents can read cllm." : "Agents cannot use cllm."}<br><span>Every cllm action is logged.</span>`);
     render($("#ac-body", el), html`
-      <div class="k-setting"><p>kllm commands in a worker's shell</p><div class="k-seg" role="group">${Object.entries(LV).map(([k, n]) => html`<button data-k="cli" data-v="${k}" aria-pressed="${a.cli === k}">${n}</button>`)}</div>
-        <p class="k-note">Read only allows <code>kllm status</code>, <code>models</code>, <code>sessions</code>, <code>doctor</code>; Full also allows <code>kllm up</code>, <code>down</code>, <code>rotate</code>. Workers get <code>KLLM_ACCESS</code> in their environment.</p></div>
+      <div class="k-setting"><p>cllm commands in a worker's shell</p><div class="k-seg" role="group">${Object.entries(LV).map(([k, n]) => html`<button data-k="cli" data-v="${k}" aria-pressed="${a.cli === k}">${n}</button>`)}</div>
+        <p class="k-note">Read only allows <code>cllm status</code>, <code>models</code>, <code>sessions</code>, <code>doctor</code>; Full also allows <code>cllm up</code>, <code>down</code>, <code>rotate</code>. Workers get <code>CLLM_ACCESS</code> in their environment.</p></div>
       <div class="k-setting"><p>Admin API calls marked as coming from a session</p><div class="k-seg" role="group">${Object.entries(LV).map(([k, n]) => html`<button data-k="api" data-v="${k}" aria-pressed="${a.api === k}">${n}</button>`)}</div>
-        <p class="k-note">Requests with the <code>X-Kllm-Agent-Session</code> header are logged and held to this level. The admin API is open to any process on this machine, so the shell setting and the harness's own permission prompts are the hard boundary.</p></div>
+        <p class="k-note">Requests with the <code>X-Cllm-Agent-Session</code> header are logged and held to this level. The admin API is open to any process on this machine, so the shell setting and the harness's own permission prompts are the hard boundary.</p></div>
       <p class="k-note">Changes apply to workers started from now on.</p>`);
   };
   el.addEventListener("click", async e => {
@@ -76,7 +76,7 @@ async function workers(el) {
         <td class="${w.status === "needs_you" ? "k-wait-t" : w.status === "failed" ? "k-risk-t" : ""}">${w.status.replace("_", " ")}</td><td class="k-r">${w.turns}</td><td class="k-r">${w.tool_calls}</td>
         <td class="k-r">${w.context_max ? Math.round(100 * (w.context_used || 0) / w.context_max) + "%" : ""}</td><td class="k-mono">${when(w.created_at)}</td></tr>`)}</tbody></table></div>`
       : empty(running ? "No worker is running." : "No workers yet.", "Workers appear when a session starts them.", "")}
-      <div class="k-sect"><h2>Subagents</h2><span>started by a lead over MCP or <code>kllm spawn</code></span></div>
+      <div class="k-sect"><h2>Subagents</h2><span>started by a lead over MCP or <code>cllm spawn</code></span></div>
       ${subs.length ? html`<div class="k-scroll-x"><table class="k-table"><thead><tr><th>Id</th><th>Harness</th><th>Status</th><th class="k-r">Time</th><th class="k-r">Files</th><th></th></tr></thead><tbody>
         ${subs.slice(0, 60).map(x => html`<tr><td class="k-mono">${x.subagent_id}</td><td>${x.harness}</td><td>${x.status}</td><td class="k-r">${dur(x.execution_time_seconds)}</td><td class="k-r">${(x.files_modified || []).length}</td>
           <td>${["PENDING", "RUNNING"].includes(x.status) ? html`<button class="k-btn k-xs" data-cancel="${x.subagent_id}">Cancel</button>` : ""}</td></tr>`)}</tbody></table></div>`
@@ -91,7 +91,7 @@ async function workers(el) {
 }
 
 async function guardrails(el) {
-  render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">Agents · Guardrails</span><h1 class="k-head">Defaults for new sessions.<br><span>kllm enforces them anywhere.</span></h1><div id="g-body" style="margin-top:30px">${loading()}</div></div>`);
+  render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">Agents · Guardrails</span><h1 class="k-head">Defaults for new sessions.<br><span>cllm enforces them anywhere.</span></h1><div id="g-body" style="margin-top:30px">${loading()}</div></div>`);
   const r = await get("/admin/api/agents/guardrails");
   if (!r.ok) { render($("#g-body", el), errorBox(r.error)); return; }
   const g = r.data.guardrails;
@@ -99,7 +99,7 @@ async function guardrails(el) {
   const tog = k => html`<button class="k-toggle" role="switch" data-t="${k}" aria-checked="${!!g[k]}" aria-label="${k.replace(/_/g, " ")}"></button>`;
   const line = (c, note) => html`<div class="k-setting"><p>${c}</p><span class="k-note k-saved" data-note></span>${note ? html`<p class="k-note">${note}</p>` : ""}</div>`;
   render($("#g-body", el), html`
-    ${line(html`Never let agents edit these paths:`, "One pattern per line. kllm refuses permission requests that touch them and reverts any change to them after each turn.")}
+    ${line(html`Never let agents edit these paths:`, "One pattern per line. cllm refuses permission requests that touch them and reverts any change to them after each turn.")}
     <textarea class="k-textarea k-mono" id="g-never" rows="6">${g.never_touch.join("\n")}</textarea><div class="k-acts" style="margin-top:10px"><button class="k-btn k-sm" id="g-never-save">Save paths</button></div>
     ${line(html`${tog("delete_breaker")} Refuse <code>rm -rf</code>, <code>git reset --hard</code> and force pushes in Skip mode, and undo a turn that deletes more than ${n("delete_limit", 0, 1000)} files.`)}
     ${line(html`${tog("worktree")} Give every session its own git worktree.`, "Skip mode always needs one.")}

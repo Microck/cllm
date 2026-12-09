@@ -1,26 +1,26 @@
-"""Paths, single-instance lock, tunnel helpers, claude-kllm launcher logic."""
+"""Paths, single-instance lock, tunnel helpers, claude-cllm launcher logic."""
 import json, os, pathlib
 from gateway import common, tunnel, claude_launcher as cl
 
 
 def test_default_root_order(tmp_path, monkeypatch):
-    monkeypatch.setenv("KLLM_ROOT", str(tmp_path / "x"))
+    monkeypatch.setenv("CLLM_ROOT", str(tmp_path / "x"))
     assert common.default_root() == tmp_path / "x"
-    monkeypatch.delenv("KLLM_ROOT")
+    monkeypatch.delenv("CLLM_ROOT")
     monkeypatch.setattr(common, "is_checkout", lambda: True)
     assert common.default_root() == common.PKG_ROOT
     monkeypatch.setattr(common, "is_checkout", lambda: False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     if os.name != "nt":
-        assert common.default_root() == tmp_path / "xdg" / "kllm"
+        assert common.default_root() == tmp_path / "xdg" / "cllm"
     monkeypatch.delenv("XDG_CONFIG_HOME")
     monkeypatch.setattr(common.pathlib.Path, "home", classmethod(lambda cls: tmp_path))
     if os.name != "nt":
-        assert common.default_root() == tmp_path / ".config" / "kllm"
+        assert common.default_root() == tmp_path / ".config" / "cllm"
 
 
 def test_no_machine_specific_paths_in_code():
-    bad = ("/run/media/", "/home/", "~/kllm", "$HOME/kllm", ".local/bin/kg", "C:\\Users\\")
+    bad = ("/run/media/", "/home/", "~/cllm", "$HOME/cllm", ".local/bin/kg", "C:\\Users\\")
     for f in (common.PKG_DIR).glob("*.py"):
         txt = f.read_text(encoding="utf-8")
         for b in bad:
@@ -49,7 +49,7 @@ def test_missing_config_message(tmp_path, monkeypatch):
     try:
         common.load_config(); assert False
     except common.ConfigMissing as e:
-        assert "kllm init" in str(e)
+        assert "cllm init" in str(e)
 
 
 def test_cloudflared_asset_names():
@@ -79,15 +79,15 @@ def test_claude_launcher_model_and_env():
     st = {"default_model": "big", "pool": [{"model_key": "big", "ctx": 262144}, {"model_key": "small", "ctx": 98304}]}
     assert cl.pick_model(st) == ("big", 262144)
     assert cl.pick_model(st, "small") == ("small", 98304)
-    assert cl.pick_model({"default_model": "big", "pool": [{"model_key": "small", "ctx": 98304}]}) == ("kllm", 98304)
-    assert cl.pick_model({"pool": []}) == ("kllm", 32768)
+    assert cl.pick_model({"default_model": "big", "pool": [{"model_key": "small", "ctx": 98304}]}) == ("cllm", 98304)
+    assert cl.pick_model({"pool": []}) == ("cllm", 32768)
     env = cl.build_env("http://127.0.0.1:8080", "big", 262144, {"ANTHROPIC_API_KEY": "real", "PATH": "/bin"})
     assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8080" and "ANTHROPIC_API_KEY" not in env
     assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "262144" and env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "32768"
     # long-context models get room for effort-mapped thinking + the answer; small windows stay at 16K
     assert cl.build_env("r", "m", 98304, {})["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "32768"
     assert cl.build_env("r", "m", 32768, {})["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "16384"
-    assert cl.build_env("r", "m", 1, {"KLLM_API_KEY": "sk-remote"})["ANTHROPIC_AUTH_TOKEN"] == "sk-remote"
+    assert cl.build_env("r", "m", 1, {"CLLM_API_KEY": "sk-remote"})["ANTHROPIC_AUTH_TOKEN"] == "sk-remote"
 
 
 def test_claude_launcher_args():

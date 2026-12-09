@@ -3,8 +3,8 @@
 ## How do I report a vulnerability?
 
 Please report it privately through
-[GitHub's private vulnerability reporting](https://github.com/SANTHAN-KUMAR/kllm/security/advisories/new),
-not in a public issue. Include the version (`pip show kllm-gateway`), what an attacker can do, and steps to
+[GitHub's private vulnerability reporting](https://github.com/Microck/cllm/security/advisories/new),
+not in a public issue. Include the version (`pip show cllm-gateway`), what an attacker can do, and steps to
 reproduce. You will get a reply within a week.
 
 ## What is in scope?
@@ -18,5 +18,5 @@ reproduce. You will get a reply within a week.
 
 ## Which versions get fixes?
 
-The latest release on [PyPI](https://pypi.org/project/kllm-gateway/). Upgrade with
-`uv tool upgrade kllm-gateway` or `pipx upgrade kllm-gateway`.
+The latest release on [PyPI](https://pypi.org/project/cllm-gateway/). Upgrade with
+`uv tool upgrade cllm-gateway` or `pipx upgrade cllm-gateway`.

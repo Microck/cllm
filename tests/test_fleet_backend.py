@@ -1,6 +1,6 @@
 """Fleet map plumbing: client classification, in-memory traffic trackers and the /backends
 contract the Fleet page reads. Everything here exercises the real router and the real log
-backfill, against the throwaway KLLM_ROOT used by the rest of the suite."""
+backfill, against the throwaway CLLM_ROOT used by the rest of the suite."""
 import collections, json, os, time
 
 import pytest
@@ -30,7 +30,7 @@ def req_with(headers):
 def test_client_kind_from_user_agent():
     assert relay._client_kind(req_with({"user-agent": "claude-cli/2.1.322 (external, cli)"})) == "Claude Code"
     assert relay._client_kind(req_with({"user-agent": "opencode/2.2.0"})) == "opencode"
-    assert relay._client_kind(req_with({"x-kllm-agent-session": "s_1"})) == "kllm Agents"
+    assert relay._client_kind(req_with({"x-cllm-agent-session": "s_1"})) == "cllm Agents"
     assert relay._client_kind(req_with({"user-agent": "antigravity/1.5.4"})) == "Antigravity"
     assert relay._client_kind(req_with({"user-agent": "gemini-cli/0.12.0"})) == "Gemini CLI"
     assert relay._client_kind(req_with({"user-agent": "codex/0.48.0"})) == "Codex"

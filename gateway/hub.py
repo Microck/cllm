@@ -1,4 +1,4 @@
-"""kllm-hub packet switch re-export for backwards compatibility.
+"""cllm-hub packet switch re-export for backwards compatibility.
 The actual implementation is modularized in `swarm.hub`.
 """
 

@@ -2,7 +2,7 @@
 Subagent Spawner Engine for Cross-Harness Subagent Spawning (CHSS).
 
 Coordinates worker subagents inside target harnesses (Claude Code CLI, OpenCode, Shell)
-powered 100% by local/Kaggle GPU LLMs via the local KLLM relay (http://127.0.0.1:8080).
+powered 100% by local/Kaggle GPU LLMs via the local CLLM relay (http://127.0.0.1:8080).
 
 Main Agent (Frontier Cloud LLM / Tech Lead) dispatches scoped work orders.
 Subagents perform heavy code exploration, file editing, and test runs for free,
@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 from . import common
 
-logger = logging.getLogger("kllm.spawner")
+logger = logging.getLogger("cllm.spawner")
 
 
 class SubagentStatus(str, enum.Enum):
@@ -79,7 +79,7 @@ class SubagentResult:
 
 
 class SubagentSpawnRequest(BaseModel):
-    harness: str = Field(default="claude-code", description="Target harness: claude-code, claude-kllm, opencode, shell, or agy")
+    harness: str = Field(default="claude-code", description="Target harness: claude-code, claude-cllm, opencode, shell, or agy")
     task_instructions: str = Field(..., description="Detailed instructions for the worker subagent")
     permitted_files: Optional[List[str]] = Field(default=None, description="Optional list of permitted files/paths")
     verification_command: Optional[str] = Field(default=None, description="Optional command to run to verify changes")
@@ -609,7 +609,7 @@ class BaseHarnessDriver:
 class ClaudeCodeDriver(BaseHarnessDriver):
     """
     Executes a subagent inside headless Claude Code (`claude -p ...`).
-    Configured with ANTHROPIC_BASE_URL pointing to local KLLM relay.
+    Configured with ANTHROPIC_BASE_URL pointing to local CLLM relay.
     """
 
     def __init__(self, relay_url: Optional[str] = None):
@@ -624,7 +624,7 @@ class ClaudeCodeDriver(BaseHarnessDriver):
             return "http://127.0.0.1:8080"
 
     def _resolve_claude_bin(self) -> str:
-        # On Windows, prioritize claude.exe directly (bin/claude-kllm is a bash script)
+        # On Windows, prioritize claude.exe directly (bin/claude-cllm is a bash script)
         if os.name == "nt":
             exe = shutil.which("claude")
             if exe:
@@ -633,15 +633,15 @@ class ClaudeCodeDriver(BaseHarnessDriver):
             if win_candidate.exists():
                 return str(win_candidate)
 
-        # 1. Project-local bin/claude-kllm wrapper (preconfigured with optimal KLLM settings)
-        project_kllm = common.ROOT / "bin" / "claude-kllm"
-        if os.name != "nt" and project_kllm.exists() and os.access(project_kllm, os.X_OK):
-            return str(project_kllm)
+        # 1. Project-local bin/claude-cllm wrapper (preconfigured with optimal CLLM settings)
+        project_cllm = common.ROOT / "bin" / "claude-cllm"
+        if os.name != "nt" and project_cllm.exists() and os.access(project_cllm, os.X_OK):
+            return str(project_cllm)
 
-        # 2. claude-kllm on PATH
-        exe_kllm = shutil.which("claude-kllm")
-        if exe_kllm:
-            return exe_kllm
+        # 2. claude-cllm on PATH
+        exe_cllm = shutil.which("claude-cllm")
+        if exe_cllm:
+            return exe_cllm
 
         # 3. Direct claude executable on system PATH
         exe = shutil.which("claude")
@@ -659,7 +659,7 @@ class ClaudeCodeDriver(BaseHarnessDriver):
                 return str(c)
 
         raise FileNotFoundError(
-            "Claude Code executable ('claude-kllm' or 'claude') not found on PATH. Install it or ensure it is accessible."
+            "Claude Code executable ('claude-cllm' or 'claude') not found on PATH. Install it or ensure it is accessible."
         )
 
     def _detect_context_and_model(self, model: Optional[str] = None) -> Tuple[str, int]:
@@ -668,14 +668,14 @@ class ClaudeCodeDriver(BaseHarnessDriver):
             raw = claude_launcher._get(f"{self.relay_url}/admin/api/state", timeout=2)
             state_data = json.loads(raw)
             want_model, ctx = claude_launcher.pick_model(state_data, model)
-            return want_model, int(os.environ.get("KLLM_CTX") or ctx)
+            return want_model, int(os.environ.get("CLLM_CTX") or ctx)
         except Exception:
-            return model or os.environ.get("KLLM_MODEL") or "kllm", int(os.environ.get("KLLM_CTX") or 131072)
+            return model or os.environ.get("CLLM_MODEL") or "cllm", int(os.environ.get("CLLM_CTX") or 131072)
 
     def _build_env(self, model: Optional[str] = None, ctx: int = 131072) -> Dict[str, str]:
         from . import claude_launcher
 
-        target_model = model or os.environ.get("KLLM_MODEL") or "kllm"
+        target_model = model or os.environ.get("CLLM_MODEL") or "cllm"
         return claude_launcher.build_env(self.relay_url, target_model, ctx)
 
     async def execute(
@@ -693,7 +693,7 @@ class ClaudeCodeDriver(BaseHarnessDriver):
         chosen_model = model or detected_model
         env = self._build_env(model=chosen_model, ctx=detected_ctx)
 
-        is_kllm_wrapper = "claude-kllm" in os.path.basename(claude_bin)
+        is_cllm_wrapper = "claude-cllm" in os.path.basename(claude_bin)
 
         cmd = [
             claude_bin,
@@ -713,8 +713,8 @@ class ClaudeCodeDriver(BaseHarnessDriver):
                 session_tracker.session_id = str(uuid.uuid4())
                 cmd.extend(["--session-id", session_tracker.session_id])
 
-        if not is_kllm_wrapper:
-            # When invoking raw claude directly, apply all KLLM optimization flags
+        if not is_cllm_wrapper:
+            # When invoking raw claude directly, apply all CLLM optimization flags
             cmd.extend([
                 "--strict-mcp-config",
                 "--mcp-config", '{"mcpServers":{}}',
@@ -808,7 +808,7 @@ class ClaudeCodeDriver(BaseHarnessDriver):
 
 class ShellDriver(BaseHarnessDriver):
     """
-    Executes subagent tasks via standard bash shell with KLLM environment variables.
+    Executes subagent tasks via standard bash shell with CLLM environment variables.
     Can be used for running scripts, custom subagent harnesses, or automated tasks.
     """
 
@@ -817,14 +817,14 @@ class ShellDriver(BaseHarnessDriver):
 
     def _build_env(self, model: Optional[str] = None) -> Dict[str, str]:
         env = dict(os.environ)
-        m = model or env.get("KLLM_MODEL") or "kllm"
+        m = model or env.get("CLLM_MODEL") or "cllm"
         env.update({
             "OPENAI_BASE_URL": f"{self.relay_url}/v1",
-            "OPENAI_API_KEY": "sk-kllm-local",
+            "OPENAI_API_KEY": "sk-cllm-local",
             "ANTHROPIC_BASE_URL": self.relay_url,
-            "ANTHROPIC_AUTH_TOKEN": "sk-kllm-local",
+            "ANTHROPIC_AUTH_TOKEN": "sk-cllm-local",
             "ANTHROPIC_MODEL": m,
-            "KLLM_RELAY": self.relay_url,
+            "CLLM_RELAY": self.relay_url,
         })
         return env
 
@@ -863,7 +863,7 @@ class ShellDriver(BaseHarnessDriver):
             _kill_tree(proc)
             return -1, f"Shell subagent timed out after {timeout} seconds.", 0
         except asyncio.CancelledError:
-            # Cancelled (kllm cancel, or the event loop shutting down): the child must die with the task, or it
+            # Cancelled (cllm cancel, or the event loop shutting down): the child must die with the task, or it
             # keeps the pipes open and the cancelled communicate() never finishes (hangs on Python 3.12).
             _kill_tree(proc)
             raise
@@ -906,7 +906,7 @@ class OpenCodeDriver(BaseHarnessDriver):
 
         env = dict(os.environ)
         env["OPENAI_BASE_URL"] = f"{self.relay_url}/v1"
-        env["OPENAI_API_KEY"] = "sk-kllm-local"
+        env["OPENAI_API_KEY"] = "sk-cllm-local"
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -1014,7 +1014,7 @@ class FleetManager:
         self._lock = asyncio.Lock()
         self.drivers: Dict[str, BaseHarnessDriver] = {
             "claude-code": ClaudeCodeDriver(),
-            "claude-kllm": ClaudeCodeDriver(),
+            "claude-cllm": ClaudeCodeDriver(),
             "claude": ClaudeCodeDriver(),
             "shell": ShellDriver(),
             "bash": ShellDriver(),
