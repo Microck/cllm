@@ -223,7 +223,7 @@ async def relay_shutdown():
     asyncio.get_running_loop().call_later(0.5, lambda: os._exit(0))
     return {"ok": True, "msg": "cllm relay is stopping"}
 
-# ---- control panel (web UI for managing the Kaggle pool) -------------------
+# ---- control panel (web UI for managing the GPU pool) -------------------
 def _spawn(args):
     """Fire-and-forget a cllm CLI command; the supervisor registers the result.
     stdout/stderr go to logs/spawn.log so a failed launch never disappears silently."""

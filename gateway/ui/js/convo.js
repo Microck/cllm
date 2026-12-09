@@ -34,13 +34,13 @@ const deleteThread = id => tx("readwrite", s => s.delete(id));
 const newId = () => Date.now().toString(36) + Math.floor(performance.now() * 1000).toString(36).slice(-4);
 
 const KIND = {
-  chat: { title: "Chat", noun: "chat", nouns: "Chats", hello: ["What should we work on?", "Every answer runs on your Kaggle pool."],
+  chat: { title: "Chat", noun: "chat", nouns: "Chats", hello: ["What should we work on?", "Every answer runs on your GPU pool."],
     placeholder: "Message cllm", suggestions: ["Explain what this error means and how to fix it", "Write a Python script that renames files by date",
       "Summarise the trade-offs between Q4_K_M and IQ3 quants", "Review this function for bugs"] },
-  image: { title: "Image", noun: "image", nouns: "Images", hello: ["Describe an image.", "It is drawn on your Kaggle pool."],
+  image: { title: "Image", noun: "image", nouns: "Images", hello: ["Describe an image.", "It is drawn on your GPU pool."],
     placeholder: "Describe the image you want", suggestions: ["A lighthouse on a cliff at dawn, film photo", "A server rack lit by one cold blue light, long exposure",
       "An isometric map of a tiny harbour town", "A close portrait in soft window light, 85 mm"] },
-  video: { title: "Video", noun: "video", nouns: "Videos", hello: ["Describe a shot.", "It renders on your Kaggle pool."],
+  video: { title: "Video", noun: "video", nouns: "Videos", hello: ["Describe a shot.", "It renders on your GPU pool."],
     placeholder: "Describe the shot: subject, motion, camera", suggestions: ["Slow drone push over a harbour at sunrise, mist lifting",
       "A rainy street at night, slow dolly, neon reflections", "Waves rolling onto black sand, low angle, golden hour", "A paper boat drifting down a gutter stream, macro"] },
 };

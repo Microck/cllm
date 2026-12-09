@@ -5,8 +5,9 @@ cllm ships a registry of models in `models.yaml` and can add any GGUF or diffuse
 ## Which chat model should I use?
 | key | what | context | measured on 2×T4 |
 |---|---|---|---|
+| **qwen4-35b-a3b-cyber** (Colab default) | Qwen4-35B-A3B MoE, Q3_K_M with its n-gram table kept in host RAM | 96K | runs on one Colab L4 |
 | **qwen3.8-27b** (+ `-vision`, `-abliterated`, `-256k` variants) | Qwen3.8-27B dense, thinking; highest answer quality | 128K (256K variants) | 16 to 19 t/s median over 6,889 real requests (99.3% success, up to 190K context) |
-| **qwen3.6-35b-abliterated** (default) | Qwen3.6-35B-A3B MoE, thinking | **256K** | 70 t/s short · 54 t/s @ 90K · 43 t/s @ 209K |
+| **qwen3.6-35b-abliterated** (Kaggle default) | Qwen3.6-35B-A3B MoE, thinking | **256K** | 70 t/s short · 54 t/s @ 90K · 43 t/s @ 209K |
 | qwen3-coder-30b-abliterated | Qwen3-Coder-30B-A3B MoE, no thinking | 96K | 84 t/s short · 48 t/s @ 43K · 35 t/s @ 84K |
 | gpt-oss-20b-abliterated | gpt-oss-20B MoE, reasoning | 128K | unverified |
 | qwen3-30b-a3b / qwen3-32b / qwq-32b / r1-distill-32b / coder-32b (abliterated) | older dense/MoE | 32K | unverified |
@@ -22,7 +23,7 @@ Which one?
 - Run both at once on two accounts (`cllm up --model qwen3-coder-30b-abliterated`), then pick per
   session: `CLLM_MODEL=qwen3-coder-30b-abliterated claude-cllm`.
 
-Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm add <repo>`. Keep weights + KV under ~28 GB. Image and video models: see *Any model* below.
+Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm add <repo>`. On Kaggle, keep weights + KV under ~28 GB. On Colab the selected GPU sets the limit. Image and video models: see *Any model* below.
 
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all
@@ -40,11 +41,13 @@ cllm add Lightricks/LTX-Video --dry-run                         # inspect only: 
 cllm up --model sdxl-turbo                                      # or just send a request: autoscale starts it
 ```
 `cllm add` asks the HuggingFace API (public repos need no token; `hf_token` in `config.yaml` for gated ones):
-- **GGUF repo**: lists the `.gguf` files (split files grouped) and picks the best quant that fits 2xT4 with
-  room for context (imatrix `i1-Q4_K_M`, then `Q4_K_M`, `Q4_K_S`/`IQ4_XS`; `Q5_K_M` when the model is small),
+- **GGUF repo**: lists the `.gguf` files (split files grouped) and picks the best quant that fits the selected GPU (two T4s on Kaggle, the
+  chosen Colab GPU otherwise) with room for context (imatrix `i1-Q4_K_M`, then `Q4_K_M`, `Q4_K_S`/`IQ4_XS`; `Q5_K_M` when the model is small),
   reads the context length and KV shape from the GGUF header, bounds `ctx` by VRAM, estimates VRAM, and writes
   sampling flags by family (coder: temp 0.7/top-p 0.8; Qwen3/thinking: 0.6/0.95/top-k 20 + reasoning flags) plus
-  `-sm tensor` and an f16 KV cache. Entries are appended to `models.yaml` (comments untouched, always valid YAML).
+  an f16 KV cache, and `-sm tensor` when there are two GPUs. mmproj, imatrix and LoRA adapter files are skipped.
+  The fit check counts all weights as VRAM, so it can call a model too big that a hand-tuned `models.yaml` entry
+  runs by keeping part of it in host RAM (as `qwen4-35b-a3b-cyber` does on an L4). Entries are appended to `models.yaml` (comments untouched, always valid YAML).
 - **diffusers repo** (`model_index.json`): image or video from the pipeline class (Wan, LTX, CogVideoX,
   HunyuanVideo, Mochi are video), fp16 footprint from the safetensors sizes, per-family default size/steps/frames.
   Image-to-video pipelines (they need an input image) are refused.
@@ -80,7 +83,7 @@ JSON body, or a JSON `error` object if it fails late (the HTTP status is then al
 The relay waits for a free backend slot without bytes, so a client behind the public tunnel should give image
 requests a start-up allowance (~10 min cold) or pre-start the model with `cllm up`.
 
-**What does not fit.** 2xT4 is 30 GB of VRAM and 31 GB of RAM: a ~230B model such as **MiniMax-M2** does not fit
+**What does not fit.** On Colab, a bigger GPU (up to 96 GB on a G4) moves these limits. On Kaggle, 2xT4 is 30 GB of VRAM and 31 GB of RAM: a ~230B model such as **MiniMax-M2** does not fit
 (even at 2-bit it is far above 30 GB), and MiniMax's **Hailuo** video model is not open-weights, so neither can be
 added. Large video models (Wan 14B, HunyuanVideo 13B, CogVideoX-5B, FLUX) exceed a T4 and fall back to very slow
 sequential offload or are refused by `cllm add`. The shipped `sdxl-turbo`, `wan2.1-t2v-1.3b` and `ltx-video` entries are

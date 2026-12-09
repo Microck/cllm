@@ -7,7 +7,7 @@ const STATE = { on: ["Connected", "k-ok"], off: ["Not set up", ""], missing: ["N
 
 export async function mount(el) {
   render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">Connect</span><h1 class="k-head" id="cn-head">${""}</h1>
-    <p class="k-lede">Two ways to connect a tool. <b>Models</b> runs it on your Kaggle pool through the relay. <b>Tools over MCP</b> lets it start and steer cllm agents. Every change keeps a backup, and Undo puts the file back.</p>
+    <p class="k-lede">Two ways to connect a tool. <b>Models</b> runs it on your GPU pool through the relay. <b>Tools over MCP</b> lets it start and steer cllm agents. Every change keeps a backup, and Undo puts the file back.</p>
     <div id="cn-list" style="margin-top:34px">${loading()}</div></div>`);
   let open = null;
   const load = async () => {

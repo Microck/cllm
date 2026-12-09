@@ -1,7 +1,7 @@
 """Connect page: point every harness and app at cllm, from the control panel.
 
 Each tool has up to two options:
-  models  the tool's model provider points at the relay, so it runs on the Kaggle pool
+  models  the tool's model provider points at the relay, so it runs on the GPU pool
   mcp     the tool gets cllm's MCP server, so it can start and steer cllm agents (spawn_harness_subagent and friends)
 
 GET  /admin/api/connect                      -> {"tools": [...]} (detected, cached for 30 s)
@@ -181,7 +181,7 @@ def _default_ctx():
 
 
 def _qwen_provider(relay):
-    return {"id": "cllm", "name": "cllm (Kaggle GPU)", "description": "whatever cllm's pool serves; starts a GPU on demand",
+    return {"id": "cllm", "name": "cllm (cloud GPU)", "description": "whatever cllm's pool serves; starts a GPU on demand",
             "envKey": QWEN_KEY_ENV, "baseUrl": f"{relay}/v1",
             # cold starts take 8 to 10 min and the relay holds the request meanwhile: wait for it
             "generationConfig": {"timeout": 1800000, "streamIdleTimeoutMs": 1800000, "maxRetries": 1,
@@ -552,7 +552,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
                          + "args = [" + ", ".join(_toml_str(a) for a in m["args"]) + "]\n"
                          + f"cwd = {_toml_str(m.get('cwd', ''))}\n")
             return "Added cllm to Codex's MCP servers in ~/.codex/config.toml."
-        _append_text(P["codex"], "[model_providers.cllm]\nname = \"cllm (Kaggle GPU)\"\n"
+        _append_text(P["codex"], "[model_providers.cllm]\nname = \"cllm (cloud GPU)\"\n"
                      + f"base_url = {_toml_str(relay + '/v1')}\nwire_api = \"chat\"\n\n"
                      + "[profiles.cllm]\nmodel_provider = \"cllm\"\nmodel = \"cllm\"\n")
         return "Added a cllm provider and profile to ~/.codex/config.toml. Run `codex --profile cllm`."

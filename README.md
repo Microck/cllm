@@ -10,15 +10,24 @@
 
 ---
 
-`cllm` runs open-weight models on a free or low-cost cloud GPU and gives you a local OpenAI-compatible endpoint for opencode, Claude Code or your own code. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works. this is a fork of [SANTHAN-KUMAR/kllm](https://github.com/SANTHAN-KUMAR/kllm) that adds Google Colab as a runtime next to Kaggle.
+`cllm` runs open-weight models on a Colab or Kaggle GPU and gives you a local endpoint that speaks both the OpenAI API (`/v1/chat/completions`) and the Anthropic API (`/v1/messages`), so opencode, Claude Code or your own code can use them. the first request starts the GPU and waits through the cold start, and the GPU stops itself after 25 idle minutes. any GGUF model from Hugging Face that fits the GPU works, and diffusers image and video models run the same way.
 
-[how it works](docs/how-it-works.md) | [models](docs/models.md) | [configuration](docs/configuration.md) | [troubleshooting](docs/troubleshooting.md)
+a web panel at `http://127.0.0.1:8080` launches models, adds accounts, connects your tools, and has chat, image and video pages, usage charts and logs.
+
+<img src=".github/assets/panel.png" alt="the cllm panel home page, with nothing running and the Colab GPU available">
+
+## requirements
+
+- Python 3.10 or newer. `uv tool install` fetches it for you if it's missing.
+- a Google account with Colab compute units, or a phone-verified Kaggle account.
+- the Colab runtime needs Linux or macOS, because it drives the GPU over OpenSSH. Kaggle also works on Windows.
+- for the npm install: Node 18 or newer, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ## install
 
 ```bash
-uv tool install git+https://github.com/Microck/cllm   # or: pipx install git+https://...
-npm i -g @microck/cllm                               # same thing through npm; needs uv
+uv tool install git+https://github.com/Microck/cllm   # or: pipx install git+https://github.com/Microck/cllm
+npm i -g @microck/cllm                               # same thing through npm; installs with uv on first run
 ```
 
 then set up one runtime.
@@ -35,7 +44,7 @@ cllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-aut
 
 ### kaggle
 
-uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. you need a phone-verified Kaggle account. create a token at kaggle.com → settings → api → create new token, then either paste it into the panel on first run or:
+uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. create a token at kaggle.com → settings → api → create new token, then either paste it into the panel on first run or:
 
 ```bash
 cllm init --provider kaggle --account ~/.kaggle/kaggle.json
@@ -46,19 +55,31 @@ read Kaggle's [acceptable use policy](https://www.kaggle.com/aup) first: it forb
 ## run
 
 ```bash
-cllm install-service               # or: cllm serve
+cllm install-service               # runs at login; or run `cllm serve` in a terminal
 ```
 
-the relay and panel live at `http://127.0.0.1:8080`. point any client at `http://127.0.0.1:8080/v1` with model `cllm`, or run `opencode -m cllm/cllm`. `claude-cllm` starts Claude Code on the same endpoint.
+the relay and the panel listen on `http://127.0.0.1:8080` (`relay_port` in `config.yaml` changes it). requests from this machine need no key.
+
+## connect your tools
+
+open the panel's **Connect** page. it finds Claude Code, opencode, Codex CLI, Gemini CLI, Qwen Code, Cursor, Aider and Antigravity, and sets up each one it supports. every change keeps a backup, and undo puts the file back. after that:
+
+```bash
+claude-cllm                        # Claude Code on cllm, with the context window sized to the running model
+opencode -m cllm/cllm
+```
+
+anything else that speaks the OpenAI API can use base URL `http://127.0.0.1:8080/v1` and model `cllm`, which means whatever model is running or the default one. to reach cllm from another device, set `gateway_api_key` and turn on the tunnel under settings → keys and tunnel.
 
 ## models
 
 ```bash
 cllm models                                  # what's installed
 cllm add org/Some-Model-GGUF:Q4_K_M --default
+cllm add org/Some-Model-GGUF --dry-run       # show the pick without saving it
 ```
 
-`cllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`.
+`cllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`. the panel's models page does the same through its add from Hugging Face button. [docs/models.md](docs/models.md) covers the shipped models and image and video models.
 
 ## runtimes
 
@@ -67,8 +88,39 @@ cllm add org/Some-Model-GGUF:Q4_K_M --default
 | gpu | one T4 (15 GB), L4 (22.5 GB, default), A100 (40 GB), H100 (80 GB) or G4 (96 GB) | two T4s, 30 GB |
 | cost | colab compute units | free, about 30 h per week |
 | cold start | about 7 min | 8 to 20 min, longer when Kaggle queues |
+| default model | `qwen4-35b-a3b-cyber` | `qwen3.6-35b-abliterated` |
 
 only the selected runtime ever launches. switch the runtime or the Colab GPU in the panel under settings, or with `runtime:` and the colab account's `gpu:` in `config.yaml`. bigger GPUs spend compute units faster.
+
+## update and uninstall
+
+```bash
+uv tool install --force git+https://github.com/Microck/cllm   # or: npm i -g @microck/cllm@latest
+systemctl --user restart cllm                                # if you used install-service
+cllm uninstall                                               # lists what it removes, then stops GPUs and deletes everything
+```
+
+`cllm update` only checks PyPI, where this fork is not published, so update with the commands above.
+
+## when something breaks
+
+run `cllm doctor`. it checks the relay, the GPU pool, context size, tool calls and speed, and prints the command that fixes each failing check. [docs/troubleshooting.md](docs/troubleshooting.md) covers the common errors.
+
+## docs
+
+- [how it works](docs/how-it-works.md): the relay, the kernel, autoscale and how sessions move between GPUs
+- [models](docs/models.md): the shipped models, `cllm add`, image and video models
+- [configuration](docs/configuration.md): `config.yaml`, remote access, where each part is in the code
+- [troubleshooting](docs/troubleshooting.md)
+- [changelog](CHANGELOG.md)
+
+## credits
+
+cllm is a fork of [kllm](https://github.com/SANTHAN-KUMAR/kllm) by SANTHAN-KUMAR, which built the relay, the Kaggle kernel, the panel and almost everything else here. this fork adds Google Colab as a runtime, a GPU picker that sizes models to the selected GPU, and the cllm name. the [changelog](CHANGELOG.md) lists the changes.
+
+## contributing
+
+see [CONTRIBUTING.md](CONTRIBUTING.md). report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## license
 

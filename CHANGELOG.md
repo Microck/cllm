@@ -12,11 +12,11 @@
 - New model `qwen4-35b-a3b-cyber` (Qwen4 35B A3B Cyber, Q3_K_M), the Colab default: 96K context on one L4 with
   its n-gram table in host RAM, on llama.cpp b12977.
 - The scheduler picks Colab accounts first and never skips them for Kaggle quota; Kaggle accounts are the overflow.
-- `cllm connect` sizes opencode's context limit from the default model instead of a fixed 256K.
+- The panel's Connect page sizes opencode's context limit from the default model instead of a fixed 256K.
 
 ## 0.3.6 (2026-12-03)
 
-- `kllm connect` sets up Qwen Code: it adds a `kllm` provider to `~/.qwen/settings.json`, selects it, and puts the
+- The panel's Connect page sets up Qwen Code: it adds a `kllm` provider to `~/.qwen/settings.json`, selects it, and puts the
   key in `~/.qwen/.env`. Undo restores both files.
 - New model: GLM-4.7-Flash, with a layer split across both T4s and a tensor-split fallback (thanks @d-kavinraja).
 - Chat UI: the model picker keeps showing the model that is actually running (thanks @d-kavinraja).

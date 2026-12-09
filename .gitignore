@@ -62,6 +62,8 @@ docs/redesign/*
 !site/assets/**
 !gateway/assets/
 !gateway/assets/**
+!.github/assets/
+!.github/assets/**
 
 # local-only / tooling state
 AGENTS.md

@@ -3,7 +3,23 @@
 This page explains what happens between your tool and the GPU, and why each piece exists.
 Start with the [README](../README.md) if you have not run cllm yet.
 
+## Where does the model run?
+On one of two runtimes, picked with `runtime:` in `config.yaml` (or the panel's settings). Only the selected
+runtime launches.
+- **Kaggle**: cllm pushes a kernel to your Kaggle account. It runs on two T4s (30 GB) and spends Kaggle's free
+  weekly GPU hours.
+- **Colab**: Colab has no way to push a kernel, so each launch starts a small runner on your PC
+  (`python -m gateway.colab`). It asks the `colab` CLI for a session on the selected GPU (T4, L4, A100, H100 or
+  G4), retrying while that GPU pool is full, then copies the same kernel to `/content/cllm` over SSH and runs it.
+  The runner always stops its session when the kernel exits, the connection drops or the launch is stopped.
+
+From there both runtimes behave the same: the kernel opens its tunnel and announces itself as described below,
+and the relay, autoscale, rotation and idle stop treat it like any other backend. A Colab runner that is still
+waiting for a GPU shows as queued, like a queued Kaggle kernel.
+
 ## What keeps generation fast on two T4s?
+This section is about Kaggle's two T4s. On Colab's single GPU there is no tensor split, and the other points apply
+unchanged.
 - **f16 KV cache.** On Turing GPUs a quantized (q8_0) KV cache sends llama.cpp's FlashAttention down a
   slow path: generation was 1.6 to 2.5× slower at 12 to 43K context. Context is instead gained by picking
   models with small KV (Qwen3.6's hybrid attention: ~20 KiB/token → 256K fits).
@@ -55,7 +71,8 @@ impossible to hit:
   loser is cancelled once a launch actually runs. Queued accounts cool down 30 min.
 - **Account ranking**: weekly quota left, measured queue and ready times, failures (cooldown with
   backoff). Accounts with < 1.5 h quota are skipped. Add accounts on the panel's Accounts page.
-- **Idle**: a backend nobody used for 45 min is stopped (above the always-on minimum).
+- **Idle**: a backend nobody used for `idle_stop_minutes` is stopped (above the always-on minimum). `cllm init`
+  writes 25 min; without the setting it is 45.
 - **Unlimited sessions despite Kaggle's 12 h cap.** 25 min before a backend's cap a successor is
   launched; the relay then *warm-hands* every session: it replays the session's latest prompt on the
   successor (1 output token) and only then moves it, so the next turn is a cache hit, not a full
@@ -64,8 +81,8 @@ impossible to hit:
 - Settings: the panel's Autoscale page, or `cllm autoscale on|off` and `--max N`. Manual launches
   (`cllm up`, panel) are never cancelled for lack of demand.
 
-## How does the Kaggle kernel tell your PC where it is?
-The kernel opens a free cloudflared quick tunnel and posts its URL to [ntfy.sh](https://ntfy.sh) (free, no
+## How does the kernel tell your PC where it is?
+The same way on Kaggle and Colab. The kernel opens a free cloudflared quick tunnel and posts its URL to [ntfy.sh](https://ntfy.sh) (free, no
 account). Every message is encrypted and authenticated with a random per-install secret
 (`rendezvous_secret`, HMAC-SHA256 encrypt-then-MAC, standard library only), on topic names derived from that
 secret. ntfy, and anyone who guesses the topic, see only random bytes. A forged or altered message (say, a fake
