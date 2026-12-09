@@ -1314,7 +1314,7 @@ def _stable_history(payload):
 # level (low..max, measured on 2.1.319); llama-server ignores both and applies its fixed --reasoning-budget to all of them,
 # so "high"/"xhigh" thought exactly like "low". llama-server's Anthropic endpoint DOES honour
 # `thinking: {type: "enabled", budget_tokens: N}` (-> thinking_budget_tokens) and the OAI endpoint `reasoning_budget_tokens`.
-EFFORT_BUDGET = {"none": 0, "minimal": 1024, "low": 2048, "medium": 6144, "high": 16384, "xhigh": 28672, "max": -1}
+EFFORT_BUDGET = {"none": 0, "off": 0, "minimal": 1024, "low": 2048, "medium": 6144, "high": 16384, "xhigh": 28672, "max": -1}
 THINKING_ANSWER_RESERVE = 4096      # thinking shares max_tokens with the answer: always leave room for it
 
 
@@ -1361,9 +1361,16 @@ def _apply_effort(path, payload):
     if path in CHAT_PATHS:
         if "reasoning_budget_tokens" in payload or "thinking_budget_tokens" in payload or not payload.get("reasoning_effort"):
             return False
-        b = _effort_budget(payload.get("reasoning_effort"), payload.get("max_tokens") or payload.get("max_completion_tokens"))
+        effort = str(payload["reasoning_effort"]).lower()
+        if EFFORT_BUDGET.get(effort) == 0:
+            # "none"/"off" means no thinking. llama-server does not read reasoning_effort, and an unknown level would
+            # otherwise count as "high", so switch the chat template's thinking off and drop the field.
+            payload.pop("reasoning_effort")
+            payload["chat_template_kwargs"] = {**(payload.get("chat_template_kwargs") or {}), "enable_thinking": False}
+            return True
+        b = _effort_budget(effort, payload.get("max_tokens") or payload.get("max_completion_tokens"))
         if b <= 0:
-            return False                            # "none" is handled by llama-server itself
+            return False                            # tiny side requests: leave llama-server's default
         payload["reasoning_budget_tokens"] = b
         return True
     return False

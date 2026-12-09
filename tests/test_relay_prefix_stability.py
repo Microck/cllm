@@ -152,6 +152,11 @@ def test_openai_reasoning_effort_maps_to_budget():
     assert p["reasoning_budget_tokens"] == relay.EFFORT_BUDGET["high"]
     q = {"messages": []}
     assert relay._apply_effort("v1/chat/completions", q) is False and "reasoning_budget_tokens" not in q
+    for level in ("none", "off", "OFF"):                            # opencode's "off" variant: no thinking, not "high"
+        r = {"messages": [], "max_tokens": 32768, "reasoning_effort": level}
+        assert relay._apply_effort("v1/chat/completions", r) is True
+        assert r["chat_template_kwargs"]["enable_thinking"] is False and "reasoning_effort" not in r
+        assert "reasoning_budget_tokens" not in r
 
 
 def test_effort_budget_small_limits_keep_room_for_answer():
