@@ -1,0 +1,14 @@
+{
+  "name": "cllm",
+  "version": "0.4.0",
+  "description": "Open-weight models on a Colab or Kaggle GPU, served as a local OpenAI-compatible endpoint",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/Microck/cllm.git", "directory": "npm" },
+  "homepage": "https://github.com/Microck/cllm#readme",
+  "bugs": "https://github.com/Microck/cllm/issues",
+  "keywords": ["llm", "colab", "kaggle", "gguf", "llama.cpp", "openai", "opencode", "claude-code"],
+  "bin": { "cllm": "bin/cllm.js", "claude-cllm": "bin/claude-cllm.js" },
+  "files": ["bin", "README.md"],
+  "engines": { "node": ">=18" },
+  "cllm": { "ref": "c994c085a148c49838155c29fdeb9b1c0a188114" }
+}

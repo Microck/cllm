@@ -18,6 +18,7 @@
 
 ```bash
 uv tool install git+https://github.com/Microck/cllm   # or: pipx install git+https://...
+npm i -g cllm                                        # same thing through npm; needs uv
 ```
 
 then set up one runtime.
