@@ -5,8 +5,6 @@
   <p>
     <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/license/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="license"></picture></a>
     <a href="pyproject.toml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/python-3.10%2B.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/python-3.10%2B.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="python 3.10+"></picture></a>
-    <a href="https://github.com/Microck/cllm/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/last-commit/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/github/last-commit/Microck/cllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="last commit"></picture></a>
-    <a href="https://github.com/SANTHAN-KUMAR/kllm"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/fork%20of-kllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=dark"><img src="https://shieldcn.dev/badge/fork%20of-kllm.svg?variant=secondary&amp;size=xs&amp;logo=false&amp;mode=light" alt="fork of SANTHAN-KUMAR/kllm"></picture></a>
   </p>
 </div>
 
