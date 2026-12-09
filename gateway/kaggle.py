@@ -32,11 +32,7 @@ def _expand(p):
 
 def account_cfg(account, cfg=None):
     """The accounts: entry for `account` (dict), {} when it is not configured."""
-    cfg = cfg if cfg is not None else common.load_config()
-    for a in cfg.get("accounts") or []:
-        if a.get("name") == account:
-            return a
-    return {}
+    return common.account_config(account, cfg)
 
 
 def _wrapper_path(name):

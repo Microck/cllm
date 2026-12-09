@@ -36,7 +36,7 @@ def test_bare_kllm_opens_the_welcome_page(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["kllm"])
     cli.main([])
     assert started and opened == ["http://127.0.0.1:8080/admin#welcome"]
-    assert "paste your Kaggle token" in capsys.readouterr().out
+    assert "choose Colab or Kaggle" in capsys.readouterr().out
 
 
 def test_up_without_accounts_goes_to_setup_not_a_traceback(tmp_path, monkeypatch, capsys):
@@ -52,7 +52,7 @@ def test_up_without_accounts_goes_to_setup_not_a_traceback(tmp_path, monkeypatch
     monkeypatch.setattr(orchestrator, "launch", lambda **kw: (_ for _ in ()).throw(AssertionError("launched")))
     cli.main(["up"])
     assert opened and opened[0].endswith("#welcome")
-    assert "no Kaggle account yet" in capsys.readouterr().out
+    assert "no runtime account yet" in capsys.readouterr().out
 
 
 def test_detect_account_reads_utf16_access_token(tmp_path, monkeypatch):

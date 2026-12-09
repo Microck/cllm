@@ -556,21 +556,34 @@ def compute_report(cfg, state, busy_hours, decisions, now=None):
     rows, pool_left, burn_now, pool_limit, num_rows = [], 0.0, 0, 0.0, 0
     for a in cfg.get("accounts") or []:
         name = a["name"]
-        if not common.kaggle_metered(name, cfg):
-            continue                           # Colab: no Kaggle weekly quota to report
-        num_rows += 1
+        provider = common.account_provider(name, cfg)
         st = (state.get("accounts") or {}).get(name) or {}
+        on = name in running or name in booted
+        disabled = bool(a.get("disabled"))
+        if not common.kaggle_metered(name, cfg):
+            rows.append({
+                "name": name, "user": a.get("user"), "provider": provider, "disabled": disabled,
+                "running": name in running, "launching": name in (state.get("pending") or {}) and name not in running,
+                "used_h": None, "left_h": None, "limit_h": None, "burn_h_per_h": None,
+                "avg_burn_h_per_h": None, "exhaust_in_h": None, "exhaust_at": None, "exhaust_at_avg": None,
+                "busy_h": None, "standby_h": None,
+                "cooldown_left_s": max(0, int(st.get("cooldown_until", 0) - now)),
+                "fails": st.get("fails", 0), "last_error": st.get("last_error"),
+                "queue_s": st.get("queue_ewma_s"), "ready_s": st.get("ready_ewma_s"),
+                "launches": counts.get(name, {}).get("launch", 0), "cancels": counts.get(name, {}).get("cancel", 0),
+                "retires": counts.get(name, {}).get("retire", 0),
+            })
+            continue
+        num_rows += 1
         used_h = common.quota_used(name, state) / 3600
         total_h = common.quota_total(name, state) / 3600
         # Kaggle-reported weekly cap overrides a hard-coded local constant — same rule as common.quota_left_h
         exhausted = (st.get("quota_exhausted_until", 0) or 0) > now
         left_h = 0.0 if exhausted else max(0.0, total_h - used_h)
-        on = name in running or name in booted
-        disabled = bool(a.get("disabled"))
         avg_burn = used_h / week_h
         busy_h = min(used_h, float(busy_hours.get("kaggle:" + name, 0)))
         row = {
-            "name": name, "user": a.get("user"), "disabled": disabled, "running": name in running,
+            "name": name, "user": a.get("user"), "provider": provider, "disabled": disabled, "running": name in running,
             "launching": name in (state.get("pending") or {}) and name not in running,
             "used_h": round(used_h, 2), "left_h": round(left_h, 2), "limit_h": round(total_h, 1),
             "burn_h_per_h": 1.0 if on else 0.0, "avg_burn_h_per_h": round(avg_burn, 3),
@@ -589,7 +602,8 @@ def compute_report(cfg, state, busy_hours, decisions, now=None):
             pool_left += left_h
             pool_limit += total_h
         burn_now += 1 if on else 0
-    total_used = sum(r["used_h"] for r in rows)
+    metered_rows = [r for r in rows if r["used_h"] is not None]
+    total_used = sum(r["used_h"] for r in metered_rows)
     return {
         "week_start": week_start, "week_ends": week_start + common.WEEK,
         "week_resets_in_h": round((week_start + common.WEEK - now) / 3600, 1),
@@ -601,5 +615,5 @@ def compute_report(cfg, state, busy_hours, decisions, now=None):
                  "exhaust_in_h_avg": round(pool_left / (total_used / week_h), 1) if total_used / week_h > 0.01 else None,
                  "launches": sum(r["launches"] for r in rows), "cancels": sum(r["cancels"] for r in rows),
                  "retires": sum(r["retires"] for r in rows),
-                 "standby_h": round(sum(r["standby_h"] for r in rows), 1)},
+                 "standby_h": round(sum(r["standby_h"] for r in metered_rows), 1)},
     }

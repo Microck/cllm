@@ -1,17 +1,34 @@
-// First run: add a Kaggle account, pick a model, connect a tool, say hello.
+// First run: choose a runtime, pick a model, connect a tool, say hello.
 // POST /admin/api/accounts/add, GET /admin/api/models, POST /admin/api/backends/launch.
 import { get, post } from "../api.js";
 import { html, render, $, icon, act, errorBox, loading } from "../ui.js";
 
 export async function mount(el, ctx) {
   let step = ctx.shared.backends && ctx.shared.backends.accounts.length ? 2 : 1;
-  render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">First run</span><h1 class="k-head">Run models on your Kaggle GPUs.<br><span>Four steps, about ten minutes.</span></h1>
+  let runtime = null;
+  render(el, html`<div class="k-page k-narrow-page"><span class="k-kicker">First run</span><h1 class="k-head">Run models on a cloud GPU.<br><span>Choose Colab or Kaggle, then connect your tools.</span></h1>
     <div class="k-rail" id="w-rail"></div><div id="w-body" style="margin-top:28px"></div></div>`);
-  const STEPS = ["Add a Kaggle account", "Pick a model", "Connect a tool", "Say hello"];
+  const STEPS = ["Choose a runtime", "Pick a model", "Connect a tool", "Say hello"];
   const paint = async () => {
     render($("#w-rail", el), html`<ol class="k-rail-list">${STEPS.map((s, i) => html`<li class="${i + 1 < step ? "k-done" : i + 1 === step ? "k-now" : ""}"><i>${i + 1 < step ? icon("check") : i + 1}</i><span>${s}</span></li>`)}</ol>`);
     const box = $("#w-body", el);
     if (step === 1) {
+      if (!runtime) {
+        render(box, html`<div class="k-form k-narrow">
+          <div class="k-row k-hov"><span class="k-glyph">L4</span><span class="k-t"><b>Google Colab <span class="k-badge">recommended</span></b><small>One 24 GB L4. Uses your Colab compute units.</small></span><button class="k-btn k-primary k-sm" data-runtime="colab">Use Colab</button></div>
+          <div class="k-row k-hov"><span class="k-glyph">2×T4</span><span class="k-t"><b>Kaggle</b><small>Two 15 GB T4s. Uses Kaggle's weekly GPU allowance.</small></span><button class="k-btn k-sm" data-runtime="kaggle">Use Kaggle</button></div>
+          <p class="k-note">For Colab, install <code>google-colab-cli</code> and sign in once with <code>colab new</code>. You can add Kaggle later and switch to it in Settings.</p><div id="w-err"></div></div>`);
+        box.onclick = async e => {
+          const button = e.target.closest("[data-runtime]");
+          if (!button) return;
+          runtime = button.dataset.runtime;
+          if (runtime === "kaggle") { paint(); return; }
+          const r = await act(button, () => post("/admin/api/accounts/add", { provider: "colab", auth: "oauth2" }));
+          if (r.ok) { step = 2; await ctx.shared.refresh(); paint(); }
+          else { runtime = null; render($("#w-err", el), errorBox(r.error)); }
+        };
+        return;
+      }
       render(box, html`<div class="k-form k-narrow">
         <ol class="k-howto">
           <li><b>Open your Kaggle settings.</b> <button class="k-btn k-sm" id="w-open" type="button">Open kaggle.com/settings</button><br>
@@ -22,13 +39,14 @@ export async function mount(el, ctx) {
         <label><span>Kaggle API token or kaggle.json</span><input class="k-field k-wide" id="w-token" type="password" autocomplete="off" placeholder="KGAT_... or {&quot;username&quot;: ..., &quot;key&quot;: ...}"></label>
         <div class="k-drop" id="w-drop" tabindex="0" role="button" aria-label="Choose or drop kaggle.json">Drop <code>kaggle.json</code> here, or click to choose it<input type="file" id="w-file" accept=".json,application/json" hidden></div>
         <p class="k-note">kllm checks the token with Kaggle, shows your username, and keeps it on this computer only. Each account gets about 30 free GPU hours a week.</p>
-        <div><button class="k-btn k-primary" id="w-add">Add account</button></div><div id="w-err"></div></div>`);
+        <div><button class="k-btn k-primary" id="w-add">Add Kaggle</button><button class="k-btn" id="w-back" type="button">Back</button></div><div id="w-err"></div></div>`);
       const add = async (btn, token) => {
-        const r = await act(btn, () => post("/admin/api/accounts/add", { token: (token || "").trim() }));
+        const r = await act(btn, () => post("/admin/api/accounts/add", { provider: "kaggle", token: (token || "").trim() }));
         if (r.ok) { step = 2; await ctx.shared.refresh(); paint(); } else render($("#w-err", el), errorBox(r.error));
       };
       const fromFile = async f => { if (f) await add($("#w-add", el), await f.text()); };
       $("#w-open", el).onclick = () => window.open("https://www.kaggle.com/settings", "_blank", "noopener");
+      $("#w-back", el).onclick = () => { runtime = null; paint(); };
       $("#w-add", el).onclick = e => add(e.currentTarget, $("#w-token", el).value);
       $("#w-token", el).onkeydown = e => { if (e.key === "Enter") add($("#w-add", el), e.currentTarget.value); };
       const drop = $("#w-drop", el), file = $("#w-file", el);

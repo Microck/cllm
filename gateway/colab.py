@@ -13,16 +13,20 @@ it like a queued Kaggle kernel.
 Account entry: `{name: colab, provider: colab}`; optional `auth: adc|oauth2` (the colab CLI's own sign-in) and
 `gpu: L4`. POSIX only: the runner needs OpenSSH and signals.
 """
-import argparse, dataclasses, os, pathlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, time
+import argparse, dataclasses, os, pathlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ALLOCATE_TIMEOUT = 360        # one `colab new` attempt; a full pool can hold the request this long
 RETRY_SECONDS = 30            # between allocation attempts while the pool is full
 # Only these mean "no L4 free right now" (HTTP 502/503/504 while allocating, an explicit refusal, a timeout).
 # Anything else (sign-in, entitlement) fails at once: retrying cannot fix it.
-CAPACITY_ERROR = re.compile(r"while allocating|Allocation refused|timed out", re.I)
+CAPACITY_ERROR = re.compile(r"while allocating|Allocation refused|Service Unavailable|timed out", re.I)
 WORKDIR = "/content/kllm"     # what the kernel uses instead of /kaggle/working
 
-_children = {}                # pid -> Popen for runners this process started (reaped by status())
+_children = {}                # pid -> Popen for runners this process started
+# (binary, auth) -> (monotonic timestamp, live names or None). One `colab sessions` call answers status() for every
+# record of the same sign-in during a supervisor tick; the key is the CLI identity, so separate sign-ins never mix.
+_session_cache = {}
+SESSION_CACHE_SECONDS = 2
 
 
 @dataclasses.dataclass
@@ -50,8 +54,7 @@ def _raise_stop(signum, frame):
     raise _Stop()
 
 
-def _allocate(session):
-    """0 when the session holds a GPU, 1 on a non-capacity failure. Retries a full pool forever (see module doc)."""
+def _allocate_until_ready(session):
     attempt = 0
     while True:
         attempt += 1
@@ -64,9 +67,9 @@ def _allocate(session):
             out, rc = "allocation timed out", 124
         print(out.strip(), flush=True)
         if rc == 0:
-            return 0
+            return True
         if rc != 124 and not CAPACITY_ERROR.search(out):
-            return 1
+            return False
         time.sleep(RETRY_SECONDS)
 
 
@@ -90,7 +93,7 @@ def run_session(session, kernel_source):
     old = {s: signal.signal(s, _raise_stop) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     try:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(keydir / "key")], check=True)
-        if _allocate(session):
+        if not _allocate_until_ready(session):
             return 1
         ssh = subprocess.Popen(_ssh_argv(session, keydir), stdin=subprocess.PIPE)
         ssh.stdin.write(kernel_source)
@@ -116,6 +119,7 @@ def _stop_session(session):
         subprocess.run(session.cli("stop", "-s", session.name), capture_output=True, timeout=25)
     except (OSError, subprocess.TimeoutExpired):
         pass
+    _session_cache.pop((session.colab_bin, session.auth), None)
 
 
 # ---- provider interface (called by the orchestrator / supervisor) --------------------------
@@ -132,8 +136,16 @@ def start(acct, kernel_path, log_path):
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                              cwd=str(pathlib.Path(__file__).resolve().parent.parent), start_new_session=True)
     _children[p.pid] = p
+    threading.Thread(target=_reap_child, args=(p,), daemon=True).start()
     return True, f"Colab runner {p.pid} started for session {session.name}", \
         {"kernel_ref": session.name, "colab_pid": p.pid}
+
+
+def _reap_child(process):
+    # without this a runner whose record is dropped would stay a zombie and keep its _children entry
+    process.wait()
+    if _children.get(process.pid) is process:
+        _children.pop(process.pid, None)
 
 
 def _runner_alive(record):
@@ -151,15 +163,19 @@ def _runner_alive(record):
     return not cmdline.exists() or record.get("kernel_ref", "").encode() in cmdline.read_bytes()
 
 
-def _sessions(session):
-    """Names of this account's live Colab sessions, None when the CLI could not answer."""
+def _live_session_names(session) -> set[str] | None:
+    key = (session.colab_bin, session.auth)
+    cached = _session_cache.get(key)
+    if cached and time.monotonic() - cached[0] < SESSION_CACHE_SECONDS:
+        return cached[1]
     try:
         r = subprocess.run(session.cli("sessions"), capture_output=True, text=True, timeout=40)
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    return set(re.findall(r"^\[([^\]]+)\]", r.stdout, re.M))
+        live = None
+    else:
+        live = None if r.returncode != 0 else set(re.findall(r"^\[([^\]]+)\]", r.stdout, re.M))
+    _session_cache[key] = (time.monotonic(), live)
+    return live
 
 
 def status(acct, record):
@@ -167,7 +183,7 @@ def status(acct, record):
     if not record.get("kernel_ref"):
         return "COMPLETE"                     # the launch failed before it named a session
     session = session_for(acct, record["kernel_ref"])
-    live = _sessions(session)
+    live = _live_session_names(session)
     if live is None:
         return "UNKNOWN"
     if session.name in live:
@@ -181,11 +197,20 @@ def stop(acct, record):
     if not record.get("kernel_ref"):
         # never `colab stop -s ""`: the CLI may resolve an empty name to whatever session is live
         return "no Colab session to stop"
+    process = _children.get(record.get("colab_pid"))
     if _runner_alive(record):
         try:
             os.kill(record["colab_pid"], signal.SIGTERM)
         except OSError:
             pass
+        if process is not None:
+            # let our own runner finish releasing its session (ssh 10 s + `colab stop` 25 s) before the account is
+            # reused; a runner from before a restart is not our child and cannot be waited on
+            try:
+                process.wait(timeout=35)
+            except subprocess.TimeoutExpired:
+                pass
+    # idempotent: covers a runner that is gone or stuck, and drops this process's cached session listing
     _stop_session(session_for(acct, record["kernel_ref"]))
     return f"stopped Colab session {record.get('kernel_ref')}"
 

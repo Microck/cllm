@@ -15,7 +15,7 @@ export function quotaStrip(accounts, runningSet) {
 
 export function poolHours(b) {
   // headline formula: sum of left_h over enabled accounts kllm may launch on (account_allow_prefixes)
-  return b.accounts.filter(a => !a.disabled && a.allowed !== false).reduce((s, a) => s + Math.max(0, a.left_h), 0);
+  return b.accounts.filter(a => !a.disabled && a.allowed !== false && a.provider === "kaggle").reduce((s, a) => s + Math.max(0, a.left_h), 0);
 }
 
 export function stepFrac(p) { const done = p.steps.filter(s => s.state === "done").length; return done / p.steps.length; }
@@ -53,13 +53,15 @@ export async function mount(el, { shared, go }) {
     const b = s.backends, healthy = b.backends.filter(x => x.healthy);
     const models = new Set(healthy.map(x => x.model_key));
     const hours = Math.floor(poolHours(b));
+    const hasColab = b.accounts.some(a => a.provider === "colab" && !a.disabled && a.allowed !== false);
+    const capacity = hasColab ? "Colab L4 available." : `${num(hours)} GPU hours left.`;
     const head = $("#h-head", el);
     if (!b.backends.length && !b.pending.length) {
-      render(head, html`Nothing is running.<br><span>${num(hours)} GPU hours left.</span>`);
+      render(head, html`Nothing is running.<br><span>${capacity}</span>`);
     } else if (!b.backends.length) {
-      render(head, html`${word(b.pending.length)} ${b.pending.length === 1 ? "kernel is" : "kernels are"} starting.<br><span>${num(hours)} GPU hours left.</span>`);
+      render(head, html`${word(b.pending.length)} ${b.pending.length === 1 ? "kernel is" : "kernels are"} starting.<br><span>${capacity}</span>`);
     } else {
-      render(head, html`${word(models.size)} ${models.size === 1 ? "model is" : "models are"} serving.<br><span>${num(hours)} GPU hours left.</span>`);
+      render(head, html`${word(models.size)} ${models.size === 1 ? "model is" : "models are"} serving.<br><span>${capacity}</span>`);
     }
     // orb: one ring per kernel, sized by the share of its session left (left_s / (left_s + up_s))
     const rings = b.backends.map(x => ({ frac: x.left_s / Math.max(1, x.left_s + x.up_s), title: `${x.account}: ${dur(x.left_s)} left`, state: "live" }))
@@ -81,7 +83,8 @@ export async function mount(el, { shared, go }) {
     $("#h-run-note", el).textContent = hand ? `${hand.account} hands off to ${hand.replaced_by}` : b.autoscale ? "autoscale on" : "autoscale off";
     const run = new Set([...b.backends.map(x => x.account), ...b.pending.map(p => p.account)]);
     const allowed = b.accounts.filter(a => a.allowed !== false);
-    render($("#h-pool", el), allowed.length ? quotaStrip(allowed, run) : empty("No accounts yet.", "Add a Kaggle account to run models.", html`<a class="k-btn k-primary" href="#welcome">Add account</a>`));
+    const kaggle = allowed.filter(a => a.provider === "kaggle");
+    render($("#h-pool", el), kaggle.length ? quotaStrip(kaggle, run) : hasColab ? html`<p class="k-sec">Colab L4 is the primary runtime. Google reports usage in compute units.</p>` : empty("No runtimes yet.", "Choose Colab or Kaggle to run models.", html`<a class="k-btn k-primary" href="#welcome">Add runtime</a>`));
     $("#h-pool-note", el).textContent = `${allowed.length} accounts`;
   };
   const off = shared.on(paint);

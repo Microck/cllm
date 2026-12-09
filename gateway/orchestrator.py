@@ -24,7 +24,7 @@ KERNEL_WORKDIR = {"kaggle": "/kaggle/working", "colab": colab.WORKDIR}
 
 def start_kernel(cfg, account, bdir):
     """Start the rendered kernel in bdir on the account's provider. Returns (ok, message, record fields)."""
-    acct = kaggle.account_cfg(account, cfg)
+    acct = common.account_config(account, cfg)
     if common.account_provider(account, cfg) == "colab":
         return colab.start(acct, bdir / "server_kernel.py", common.ROOT / "logs" / f"colab-{account}.log")
     ok, msg = kaggle.push_kernel(account, str(bdir))
@@ -34,27 +34,30 @@ def kernel_status(cfg, record):
     """RUNNING / QUEUED / COMPLETE / ERROR / CANCELED / UNKNOWN for a launch or backend record."""
     account = record["account"]
     if common.account_provider(account, cfg) == "colab":
-        return colab.status(kaggle.account_cfg(account, cfg), record)
+        return colab.status(common.account_config(account, cfg), record)
     return kaggle.kernel_status(account, record.get("kernel_ref") or "")
 
 def free_kernel(cfg, record):
     """Hard-stop the record's kernel so it stops using GPU time. Returns a short log message."""
     account = record["account"]
     if common.account_provider(account, cfg) == "colab":
-        return colab.stop(kaggle.account_cfg(account, cfg), record)
+        return colab.stop(common.account_config(account, cfg), record)
     ref = record.get("kernel_ref") or f"{account_user(cfg, account)}/{cfg.get('kernel_slug', 'kllm-server')}"
     rc, out = kaggle.delete_kernel(account, ref)
     return f"delete {'ok' if 'deleted successfully' in out.lower() else out.strip()[:80]}"
 
 def pick_next_account(cfg, state, skip=()):
-    """Round-robin over the account pool, skipping any in `skip`."""
+    """Round-robin over the selected runtime's accounts (common.selected_runtime), skipping any in `skip`.
+    The other provider's accounts are never picked, so a busy Colab account does not fall through to Kaggle."""
     from .scheduler import disabled_accounts
-    accts = [a["name"] for a in cfg["accounts"]]
+    runtime = common.selected_runtime(cfg)
+    accts = [a["name"] for a in cfg["accounts"] if common.account_provider(a["name"], cfg) == runtime]
     allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
     if allow:
         accts = [a for a in accts if any(str(a).startswith(p) for p in allow)]
     if not accts:
-        raise RuntimeError(f"No accounts configured matching account_allow_prefixes={allow}")
+        raise RuntimeError(f"No {runtime} accounts configured" + (f" matching account_allow_prefixes={allow}" if allow else "")
+                           + ". Add one, or switch the runtime in Settings.")
     start = (state.get("last_account_index", -1) + 1) % len(accts)
     off = disabled_accounts(cfg)
     for skipped in (set(skip) | off, set(skip)):          # disabled accounts only as a last resort

@@ -227,14 +227,24 @@ def set_pending(account, record):
 
 PROVIDERS = ("colab", "kaggle")          # runtime providers an account can use; colab is the recommended default
 
+def account_config(account, cfg=None):
+    """Configured account entry, or an empty dict when the name is unknown."""
+    cfg = cfg if cfg is not None else load_config()
+    return next((a for a in cfg.get("accounts") or [] if a.get("name") == account), {})
+
 def account_provider(account, cfg=None):
     """Runtime provider of a configured account: `provider:` on its accounts entry. An entry without one is a
     Kaggle account (it is the entry that carries kaggle_json / access_token credentials)."""
+    return account_config(account, cfg).get("provider") or "kaggle"
+
+def selected_runtime(cfg=None):
+    """The runtime the user picked (`runtime:` in config.yaml, set by `kllm init` and the Settings page). kllm only
+    launches on accounts of this provider; the other provider's accounts stay idle, so a slow Colab allocation never
+    spills onto Kaggle. Unset: colab when a Colab account exists, else kaggle (configs written before the setting)."""
     cfg = cfg if cfg is not None else load_config()
-    for a in cfg.get("accounts") or []:
-        if a.get("name") == account:
-            return a.get("provider") or "kaggle"
-    return "kaggle"
+    if cfg.get("runtime") in PROVIDERS:
+        return cfg["runtime"]
+    return "colab" if any(account_provider(a.get("name"), cfg) == "colab" for a in cfg.get("accounts") or []) else "kaggle"
 
 def kaggle_metered(account, cfg=None):
     """Does this account spend Kaggle's weekly GPU quota? Colab sessions bill Colab compute units instead."""

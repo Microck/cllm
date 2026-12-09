@@ -393,6 +393,18 @@ def test_accounts_list_add_disable_remove(api, monkeypatch):
     assert post(api, "/admin/api/accounts/remove", {"name": "kg3"}).status_code == 400
 
 
+def test_accounts_adds_colab_runtime_without_kaggle_credentials(api):
+    r = post(api, "/admin/api/accounts/add", {"provider": "colab", "auth": "adc"})
+    assert r.json()["ok"] and r.json()["name"] == "colab"
+    cfg = yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))
+    assert cfg["accounts"][-1] == {"name": "colab", "provider": "colab", "auth": "adc"}
+    assert cfg["default_model"] == "qwen4-35b-a3b-cyber"
+    row = next(account for account in api.get("/admin/api/accounts").json()["accounts"]
+               if account["name"] == "colab")
+    assert row["provider"] == "colab" and row["left_h"] is None and row["limit_h"] is None
+    assert post(api, "/admin/api/accounts/add", {"provider": "colab"}).status_code == 400
+
+
 def test_accounts_clear_error_and_sync_quota(api, monkeypatch):
     with common.mutate_state() as s:
         s["accounts"] = {"kg1": {"last_error": "push failed", "fails": 2, "cooldown_until": time.time() + 300},
@@ -582,6 +594,8 @@ def test_config_set_whitelist_and_validation(api, monkeypatch):
     assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["default_image_model"] is None
     assert post(api, "/admin/api/config/set", {"key": "default_model", "value": "qwen3-coder-30b-abliterated"}).json()["ok"]
     assert post(api, "/admin/api/config/set", {"key": "default_model", "value": "ltx-video"}).status_code == 400
+    assert post(api, "/admin/api/config/set", {"key": "runtime", "value": "kaggle"}).json()["config"]["runtime"] == "kaggle"
+    assert post(api, "/admin/api/config/set", {"key": "runtime", "value": "modal"}).status_code == 400
     assert post(api, "/admin/api/config/set", {"key": "local_fallback_enabled", "value": False}).json()["ok"]
     assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["local_fallback"]["enabled"] is False
     for key, val in (("health_interval_seconds", 5), ("health_interval_seconds", "x"), ("gateway_api_key", "x"),

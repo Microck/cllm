@@ -11,7 +11,7 @@ from gateway import colab
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the Colab provider drives OpenSSH; POSIX only")
 
 FAKE_COLAB = r"""#!/usr/bin/env python3
-import os, pathlib, sys
+import os, pathlib, sys, time
 state = pathlib.Path(os.environ["FAKE_COLAB_DIR"])
 sessions = state / "sessions"
 sessions.touch()
@@ -21,6 +21,11 @@ with open(state / "calls", "a") as f:
 names = [l for l in sessions.read_text().splitlines() if l]
 cmd = args[0]
 if cmd == "new":
+    while (state / "hold").exists():      # a pool that holds the request open, like a slow allocation
+        time.sleep(0.05)
+    if (state / "service_unavailable").exists():
+        (state / "service_unavailable").unlink()
+        print("Service Unavailable", file=sys.stderr); sys.exit(1)
     full = state / "full"
     if full.exists() and int(full.read_text() or 0) > 0:
         full.write_text(str(int(full.read_text()) - 1))
@@ -103,6 +108,15 @@ def test_full_l4_pool_is_retried_until_capacity_frees(fakes, tmp_path):
     assert len(news) == 3
 
 
+def test_service_unavailable_is_retried(fakes, tmp_path):
+    (fakes / "service_unavailable").touch()
+    rc = colab.run_session(colab.Session("kllm-colab-service-unavailable"),
+                           kernel(tmp_path, "pass\n").read_bytes())
+    assert rc == 0
+    news = [c for c in (fakes / "calls").read_text().splitlines() if c.startswith("new")]
+    assert len(news) == 2
+
+
 def test_a_refused_entitlement_fails_at_once(fakes, tmp_path):
     (fakes / "denied").touch()
     rc = colab.run_session(colab.Session("kllm-colab-3"), kernel(tmp_path, "pass\n").read_bytes())
@@ -129,6 +143,31 @@ def test_a_runner_that_never_got_an_l4_is_queued_then_complete(fakes, tmp_path):
     assert colab.status({"name": "colab"}, record) == "QUEUED"
     colab.stop({"name": "colab"}, record)
     assert wait_for(lambda: colab.status({"name": "colab"}, record) == "COMPLETE")
+    assert wait_for(lambda: record["colab_pid"] not in colab._children)
+
+
+def test_session_listing_is_shared_across_status_checks(fakes):
+    (fakes / "sessions").write_text("kllm-colab-one\n")
+    colab._session_cache.clear()
+    assert colab.status({"name": "colab"}, {"kernel_ref": "kllm-colab-one", "colab_pid": 999999}) == "RUNNING"
+    assert colab.status({"name": "colab"}, {"kernel_ref": "kllm-colab-two", "colab_pid": 999998}) == "COMPLETE"
+    calls = (fakes / "calls").read_text().splitlines()
+    assert sum(call == "sessions" for call in calls) == 1
+
+
+def test_runner_uses_the_source_snapshot_taken_before_capacity_wait(fakes, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_COPY_ONLY", "1")
+    (fakes / "hold").touch()
+    source = kernel(tmp_path, "ORIGINAL = True\n")
+    ok, _, record = colab.start({"name": "colab"}, source, tmp_path / "runner.log")
+    assert ok
+    assert wait_for(lambda: (fakes / "calls").exists() and "new " in (fakes / "calls").read_text())
+    source.write_text("REPLACED = True\n")
+    (fakes / "hold").unlink()
+    delivered = fakes / "vm" / "kllm" / "server_kernel.py"
+    assert wait_for(delivered.exists)
+    assert delivered.read_text() == "ORIGINAL = True\n"
+    colab.stop({"name": "colab"}, record)
 
 
 def test_stop_only_touches_its_own_session(fakes, tmp_path):

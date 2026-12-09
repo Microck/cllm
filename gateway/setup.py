@@ -24,10 +24,10 @@ COLAB_MODEL = "qwen4-35b-a3b-cyber"       # default model when Colab (one L4) is
 
 
 def prerequisites(network=True, provider="colab"):
-    """[(name, ok, detail, fix)] — python version, colab / kaggle CLI, network, optional claude."""
+    """[(name, ok, detail, fix, required)] for setup diagnostics."""
     out = []
     v = sys.version_info
-    out.append(("python >= 3.10", v >= (3, 10), f"{v.major}.{v.minor}.{v.micro}", "install Python 3.10+"))
+    out.append(("python >= 3.10", v >= (3, 10), f"{v.major}.{v.minor}.{v.micro}", "install Python 3.10+", True))
     cmd = None
     try:
         from . import kaggle
@@ -36,17 +36,20 @@ def prerequisites(network=True, provider="colab"):
         pass
     have = bool(importlib.util.find_spec("kaggle")) or bool(cmd and len(cmd) == 1)
     out.append(("kaggle CLI", have, " ".join(cmd[:1]) if have and cmd else "not found",
-                "pip install kaggle   (or: pipx install kllm-gateway / uv tool install kllm-gateway, which pulls it in)"))
+                "pip install kaggle   (or: pipx install kllm-gateway / uv tool install kllm-gateway, which pulls it in)",
+                provider == "kaggle"))
     colab_cli = shutil.which("colab")
-    out.append(("colab CLI" if provider == "colab" else "colab CLI (optional)", bool(colab_cli),
+    out.append(("colab CLI", bool(colab_cli),
                 colab_cli or "not found",
-                "uv tool install google-colab-cli, then sign in once with `colab new` (or use --colab-auth adc)"))
+                "uv tool install google-colab-cli, then sign in once with `colab new` (or use --colab-auth adc)",
+                provider == "colab"))
     if network:
         out.append(("network: ntfy.sh", _reachable("https://ntfy.sh/v1/health"), "",
-                    "kernels report their URL through ntfy.sh (set ntfy_server for your own); check your connection/proxy"))
-        out.append(("network: kaggle.com", _reachable("https://www.kaggle.com"), "", "check your connection/proxy"))
+                    "kernels report their URL through ntfy.sh (set ntfy_server for your own); check your connection/proxy", True))
+        out.append(("network: kaggle.com", _reachable("https://www.kaggle.com"), "", "check your connection/proxy",
+                    provider == "kaggle"))
     out.append(("claude (optional)", bool(shutil.which("claude")), shutil.which("claude") or "not installed",
-                "only needed for claude-kllm"))
+                "only needed for claude-kllm", False))
     return out
 
 
@@ -67,7 +70,7 @@ def _set(txt, key, value):
 
 
 def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=None, api_key=None,
-                  rendezvous_secret=None, default_model=None):
+                  rendezvous_secret=None, default_model=None, runtime=None):
     """Fill config.example.yaml text. accounts: [{name, user, kaggle_json}], keeping all comments.
     accounts == [] writes an empty list (a starter config: the panel's welcome page adds the first account)."""
     txt = example
@@ -88,7 +91,7 @@ def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=No
                  txt, flags=re.M)
     for k, v in (("gist_id", gist_id), ("gist_user", gist_user), ("gist_token", gist_token),
                  ("gateway_api_key", api_key), ("rendezvous_secret", rendezvous_secret),
-                 ("default_model", default_model)):
+                 ("default_model", default_model), ("runtime", runtime)):
         if v:
             txt = _set(txt, k, v)
     if gist_id and gist_token:
@@ -279,18 +282,19 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
              ask=input, ask_secret=getpass.getpass, allow_empty=False, provider="colab", colab_auth="oauth2"):
     """Create <root>/config.yaml. Returns a summary dict.
     `provider`: the primary runtime, colab (default) or kaggle; asked for when interactive.
-    `accounts`: Kaggle account specs (see parse_account). With Colab they are the overflow pool."""
+    `accounts`: Kaggle account specs (see parse_account). They only launch while the runtime is kaggle."""
     root = pathlib.Path(root or common.ROOT)
+    if provider not in common.PROVIDERS:
+        raise ValueError(f"provider must be one of: {', '.join(common.PROVIDERS)}")
     root.mkdir(parents=True, exist_ok=True)
     cfg_path = root / "config.yaml"
     if interactive:
         provider = ask_provider(ask, log)
     log("== prerequisites ==")
     bad = 0
-    for name, ok, detail, fix in prerequisites(network, provider):
-        req = "optional" not in name
-        bad += (not ok) and req
-        log(f"  {'OK  ' if ok else ('FAIL' if req else 'skip')} {name:24s} {detail}" + ("" if ok else f"\n       -> {fix}"))
+    for name, ok, detail, fix, required in prerequisites(network, provider):
+        bad += (not ok) and required
+        log(f"  {'OK  ' if ok else ('FAIL' if required else 'skip')} {name:24s} {detail}" + ("" if ok else f"\n       -> {fix}"))
     if cfg_path.exists() and not force:
         if interactive and ask(f"{cfg_path} exists. Overwrite (a backup is kept)? [y/N] ").strip().lower() == "y":
             force = True
@@ -306,7 +310,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
     if interactive:
         log("\n== Kaggle accounts ==\nCredentials: kaggle.com -> Settings -> API -> Create New Token.\n"
             "Follow Kaggle's terms (one account per person); add more only for accounts you may use."
-            + ("\nOptional with Colab: Kaggle accounts take over when Colab has no L4 free." if provider == "colab" else ""))
+            + ("\nOptional with Colab: kllm only uses them after you switch the runtime to Kaggle in Settings." if provider == "colab" else ""))
         while True:
             p = ask(f"Path to kaggle.json for account {len(accts) + 1} (blank = done): ").strip()
             if not p:
@@ -356,7 +360,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
         shutil.copyfile(cfg_path, cfg_path.with_suffix(".yaml.bak"))
     txt = render_config(_example_text(), accts if accts else ([] if allow_empty else accts),
                         gist_id, gist_user, gist_token, api_key, rv_secret,
-                        default_model=COLAB_MODEL if provider == "colab" else None)
+                        default_model=COLAB_MODEL if provider == "colab" else None, runtime=provider)
     cfg_path.write_text(txt, encoding="utf-8")
     try:
         cfg_path.chmod(0o600)          # holds tokens

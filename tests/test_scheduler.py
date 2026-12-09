@@ -37,15 +37,25 @@ def test_accounts_in_cooldown_or_low_quota_are_skipped():
     acts = run(stats=stats, quota=quota, dem=demand({"big": {"waiting": 1}}))
     assert acts[0][2] in ("kg3", "kg4")
 
-def test_colab_accounts_are_not_quota_gated_and_rank_before_kaggle():
-    """Colab accounts have no Kaggle weekly quota (absent from quota_left_h): never skipped for it, and picked
-    before Kaggle accounts, which are the overflow."""
-    acts = plan(NOW, CFG, REG, "big", [], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+def test_only_the_selected_runtime_launches():
+    """Colab accounts have no Kaggle weekly quota (absent from quota_left_h), so they are never skipped for it. Only
+    accounts of the selected runtime launch: more demand, or a Colab launch stuck in the L4 queue, never spills onto
+    Kaggle while the runtime is colab, and the reverse."""
+    accts = [{"name": "kg1"}, {"name": "colab", "provider": "colab"}]
+    cfg = dict(CFG, accounts=accts)                                       # unset runtime + a Colab account -> colab
+    acts = plan(NOW, cfg, REG, "big", [], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
                 demand({"big": {"waiting": 1}}))
     assert acts == [("launch", "big", "colab", "demand")]
-    acts = plan(NOW, CFG, REG, "big", [be("colab")], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+    acts = plan(NOW, cfg, REG, "big", [be("colab")], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
                 demand({"big": {"waiting": 1, "sessions": 9}}))
-    assert ("launch", "big", "kg1") in [a[:3] for a in acts]
+    assert not [a for a in acts if a[0] == "launch"]
+    stuck = {"colab": {"model_key": "big", "started": NOW - 3600}}        # queued for an L4 for an hour
+    acts = plan(NOW, cfg, REG, "big", [], stuck, ["kg1", "colab"], {}, {"kg1": 28.0},
+                demand({"big": {"waiting": 1}}))
+    assert not [a for a in acts if a[0] == "launch"]
+    acts = plan(NOW, dict(cfg, runtime="kaggle"), REG, "big", [], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+                demand({"big": {"waiting": 1}}))
+    assert acts == [("launch", "big", "kg1", "demand")]
 
 def test_queued_launch_gets_hedged_but_kept():
     pending = {"kg1": {"model_key": "big", "started": NOW - 300}}       # no boot after 5 min
@@ -251,6 +261,17 @@ def test_pick_next_account_skips_disabled():
     assert orchestrator.pick_next_account(only, {})[1] == "kg1"      # last resort
 
 
+def test_pick_next_account_stays_on_the_selected_runtime():
+    import pytest
+    from gateway import orchestrator
+    cfg = {"accounts": [{"name": "kg1"}, {"name": "colab", "provider": "colab"}]}
+    assert orchestrator.pick_next_account(cfg, {})[1] == "colab"
+    assert orchestrator.pick_next_account(cfg, {}, skip={"colab"})[1] == "colab"     # busy Colab never falls to Kaggle
+    assert orchestrator.pick_next_account(dict(cfg, runtime="kaggle"), {})[1] == "kg1"
+    with pytest.raises(RuntimeError, match="No kaggle accounts"):
+        orchestrator.pick_next_account({"runtime": "kaggle", "accounts": [{"name": "colab", "provider": "colab"}]}, {})
+
+
 def test_subagent_swarm_affinity_separation():
     from gateway.relay import affinity_key
     # Parent session: initial turn
@@ -423,7 +444,7 @@ def test_pick_next_account_raises_when_no_accounts_match_prefix():
         "accounts": [{"name": "lk4"}, {"name": "kx2"}],
         "account_allow_prefixes": ["kg"],
     }
-    with pytest.raises(RuntimeError, match="No accounts configured matching"):
+    with pytest.raises(RuntimeError, match="No kaggle accounts configured matching"):
         orchestrator.pick_next_account(cfg, {})
 
 

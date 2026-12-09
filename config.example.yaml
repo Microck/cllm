@@ -17,10 +17,13 @@
 #
 # Runtime provider per account (`provider:`; an entry without one is a Kaggle account):
 #   colab   one L4 per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
-#           (the CLI's --auth) and `gpu: L4`. Uses Colab compute units, not Kaggle quota; picked before Kaggle
-#           accounts, which then serve as overflow. `kllm init` adds it by default. POSIX hosts only (OpenSSH).
+#           (the CLI's --auth) and `gpu: L4`. Uses Colab compute units, not Kaggle quota. `kllm init` adds it by
+#           default. POSIX hosts only (OpenSSH).
 #   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
 #   - {name: colab, provider: colab, auth: adc}
+# runtime: colab|kaggle picks which accounts may launch; the others stay idle. Unset: colab when a Colab account
+# exists, else kaggle. Also switchable on the panel's Settings page.
+# runtime: kaggle
 accounts:
   - {name: kg1, user: your-kaggle-username, kaggle_json: ~/.kaggle/kaggle.json}
   - {name: kg2, user: teammate-username, kaggle_json: ~/.kaggle/kaggle-2.json}   # optional: an account you may use

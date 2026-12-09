@@ -26,6 +26,7 @@ export async function mount(el, ctx) {
     const box = $("#se-body", el);
     if (tab === "general") {
       render(box, html`
+        ${line(html`Run models on <select class="k-select k-inline" data-key="runtime" aria-label="runtime">${[["colab", "Colab (one L4)"], ["kaggle", "Kaggle (two T4s)"]].map(([k, n]) => html`<option value="${k}" ${k === cfg.runtime ? "selected" : ""}>${n}</option>`)}</select>.`, "Only accounts of this runtime launch. The other runtime's accounts stay idle.")}
         ${line(html`Use ${sel("default_model", "chat")} when a client asks for <code>kllm</code>.`)}
         ${line(html`Make images with ${sel("default_image_model", "image", true)} and videos with ${sel("default_video_model", "video", true)}.`)}
         ${line(html`Check kernel health every ${numIn("health_interval_seconds", cfg.health_interval_seconds, 20, 600)} s.`)}

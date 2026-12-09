@@ -172,7 +172,7 @@ class Supervisor:
                 _log(f"[{account}] stop ({reason})")
                 orch.stop(account, log=lambda *a: _log(" ", *a))
                 if queued:
-                    self._fail(account, "sat in Kaggle's queue",
+                    self._fail(account, "waited too long for provider capacity",
                                minutes=scheduler.settings(self.cfg)["queue_cooldown_minutes"])
             finally:
                 with self.lock:
@@ -215,7 +215,8 @@ class Supervisor:
             kstat = self._pending_kernel_status(p)
             if kstat not in self.DEAD_STATUS:
                 continue
-            why = f"kernel {kstat.lower()} on Kaggle (dead launch; GPU not allocated or kernel crashed)"
+            provider = common.account_provider(acct, self.cfg)
+            why = f"kernel {kstat.lower()} on {provider} (dead launch; GPU not allocated or kernel crashed)"
             self._fail(acct, why)
             self._stop(acct, "failed launch")
 

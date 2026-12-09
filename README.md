@@ -19,7 +19,7 @@
 
 ```bash
 pipx install kllm-gateway   # or: uv tool install kllm-gateway, or the one-line installers below
-kllm                        # opens the panel: paste your Kaggle token once
+kllm                        # opens the panel: choose Colab or Kaggle once
 claude-kllm                 # Claude Code on a free 27B to 35B model, with its real context window
 ```
 
@@ -90,8 +90,8 @@ That raises a few questions, answered below:
 The package is `kllm-gateway` on PyPI. It installs two commands: `kllm` and `claude-kllm`.
 
 **2. Click the kllm icon, or run `kllm`.** Either starts the local relay and opens the control panel in your
-browser. On a first run the panel shows a four-step setup: add your Kaggle account, pick a model, connect a tool,
-say hello. The one-line installers put the icon on your desktop and in the app menu; after a pip, pipx or uv
+browser. On a first run the panel shows a four-step setup: choose Colab or Kaggle, pick a model, connect a tool,
+say hello. Colab is the recommended default. The one-line installers put the icon on your desktop and in the app menu; after a pip, pipx or uv
 install, `kllm shortcut` adds it.
 
 <p align="center">
@@ -99,14 +99,14 @@ install, `kllm shortcut` adds it.
 </p>
 <p align="center"><sub>First run: the panel links to your Kaggle settings and takes the token as a paste or a dropped <code>kaggle.json</code>. No file to edit.</sub></p>
 
-You need a Kaggle account with a verified phone number, because Kaggle only gives GPUs to verified accounts.
-If `~/.kaggle/kaggle.json` already exists, kllm finds it and skips the paste.
+Kaggle needs a phone-verified account before it grants GPUs. If `~/.kaggle/kaggle.json` already exists, kllm
+finds it. Colab needs the `google-colab-cli`; sign in once with `colab new` before the first launch.
 
-**Colab instead of Kaggle.** `kllm init` asks which runtime to use, and Colab is the recommended answer: each
+**Colab and Kaggle.** The panel and `kllm init` ask which runtime to use, and Colab is the recommended answer: each
 launch takes one L4 (24 GB) through the [colab CLI](https://pypi.org/project/google-colab-cli/) and spends your
 Colab compute units instead of Kaggle's weekly hours. Install the CLI and sign in once, then run `kllm init`
 (`--colab-auth adc` if you sign in with Application Default Credentials). The default model becomes
-`qwen4-35b-a3b-cyber`, sized for the L4. Kaggle accounts you add as well take over when Colab has no L4 free;
+`qwen4-35b-a3b-cyber`, sized for the L4. Kaggle accounts you add as well stay idle until you switch the runtime to Kaggle in Settings;
 `kllm init --provider kaggle` sets up Kaggle alone. The relay, opencode and Claude Code see no difference.
 
 **3. Use it.**

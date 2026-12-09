@@ -130,7 +130,7 @@ def test_setup_picker_defaults_to_colab_and_offers_kaggle(tmp_path):
     prompts = []
     def ask(prompt):
         prompts.append(prompt)
-        return ""                                      # Enter everywhere: the recommended choice, no Kaggle overflow
+        return ""                                      # Enter everywhere: the recommended choice, no Kaggle accounts
     res = setup.run_init(root=tmp_path / "r", interactive=True, network=False, log=lambda *a: None, ask=ask)
     assert res["provider"] == "colab" and res["accounts"] == ["colab"]
     assert prompts[0] == "Runtime [1]: "
@@ -138,3 +138,5 @@ def test_setup_picker_defaults_to_colab_and_offers_kaggle(tmp_path):
     res = setup.run_init(root=tmp_path / "r2", interactive=True, network=False, log=lambda *a: None,
                          ask=lambda prompt: next(answers))
     assert res["provider"] == "kaggle" and res["accounts"] == ["kg1"]
+    for root, runtime in (("r", "colab"), ("r2", "kaggle")):           # the choice is saved: it gates launches
+        assert yaml.safe_load((tmp_path / root / "config.yaml").read_text(encoding="utf-8"))["runtime"] == runtime

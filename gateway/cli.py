@@ -150,7 +150,7 @@ def cmd_open(args):
         _gui_error(msg)
         sys.exit(1)
     url = common.relay_base() + "/admin" + ("" if _has_accounts() else "#welcome")
-    print(f"kllm panel: {url}" + ("" if _has_accounts() else "   (first run: paste your Kaggle token there)"))
+    print(f"kllm panel: {url}" + ("" if _has_accounts() else "   (first run: choose Colab or Kaggle there)"))
     if not getattr(args, "no_browser", False):
         try:
             webbrowser.open(url)
@@ -179,7 +179,7 @@ def cmd_update(args):
 
 def cmd_up(args):
     if not _has_accounts():
-        print("kllm: no Kaggle account yet. Opening the setup page to add one...")
+        print("kllm: no runtime account yet. Opening setup to choose Colab or Kaggle...")
         return cmd_open(args)
     orch.launch(model_key=args.model, account=args.account,
                 session_seconds=args.session, wait=not args.no_wait)
@@ -307,7 +307,7 @@ def cmd_kstatus(args):
             st = orch.kernel_status(cfg, rec) if rec else "IDLE"
         else:
             ref = f"{orch.account_user(cfg, acct)}/{cfg['kernel_slug']}"
-            st = kaggle.kernel_status(acct, ref)
+            st = orch.kernel_status(cfg, {"account": acct, "kernel_ref": ref})
         print(f"{acct:4s} {ref:40s} {st}")
 
 def cmd_watch(args):
@@ -397,7 +397,7 @@ def cmd_serve(args):
     print(f"kllm serve: relay on http://{cfg['relay_host']}:{cfg['relay_port']}  root={common.ROOT}", flush=True)
     panel = f"http://127.0.0.1:{cfg['relay_port']}/admin" + ("" if cfg.get("accounts") else "#welcome")
     print(f"kllm serve: panel at {panel}"
-          + ("" if cfg.get("accounts") else "  (first run: add your Kaggle token there)"), flush=True)
+          + ("" if cfg.get("accounts") else "  (first run: choose Colab or Kaggle there)"), flush=True)
     if should_open_browser(args):
         threading.Thread(target=_open_when_up, args=(panel, cfg["relay_port"]), name="open-panel", daemon=True).start()
     uvicorn.run(relay.app, host=cfg["relay_host"], port=cfg["relay_port"], log_level="info", access_log=False,
@@ -869,13 +869,13 @@ def main(argv=None):
     s.set_defaults(fn=cmd_ensure_serve)
     s = sub.add_parser("init", help="setup wizard: config.yaml, accounts, gist, gateway key, prerequisite checks")
     s.add_argument("--non-interactive", action="store_true", help="no prompts; use the flags below")
-    s.add_argument("--provider", choices=("colab", "kaggle"), default="colab",
+    s.add_argument("--provider", choices=common.PROVIDERS, default="colab",
                    help="primary runtime: colab (one L4, recommended) or kaggle (two T4s); asked when interactive")
     s.add_argument("--colab-auth", choices=("oauth2", "adc"), default="oauth2",
                    help="how the colab CLI signs in (its --auth)")
     s.add_argument("--account", action="append", default=[], metavar="[NAME=]KAGGLE_JSON",
                    help="path to an account's kaggle.json (repeatable; names default to kg1, kg2...). "
-                        "With --provider colab these are the overflow pool")
+                        "With --provider colab they stay idle until the runtime is switched to kaggle")
     s.add_argument("--github-token", help="GitHub token with only the gist scope (creates the private gist)")
     s.add_argument("--gist-id"); s.add_argument("--gist-user")
     s.add_argument("--no-gist", action="store_true", help="do not create a gist")

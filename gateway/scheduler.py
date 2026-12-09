@@ -22,7 +22,7 @@ Two halves, deliberately separated:
     * accounts ranked by remaining quota, measured boot/ready speed, and failure cooldowns
 """
 import collections, math, time
-from . import media
+from . import common, media
 
 # ----------------------------------------------------------------------------------------
 # configuration
@@ -395,6 +395,7 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
     s = settings(cfg)
     lead = cfg.get("prelaunch_lead_seconds", 1500)
     healthy = healthy or {}
+    providers = {a.get("name"): a.get("provider") or "kaggle" for a in (cfg.get("accounts") or [])}
     # alias keys (alias_of) are the SAME model: a backend launched as an alias must count as capacity for its target
     def _canon(k, depth=0):
         if depth > 5:
@@ -413,6 +414,9 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
     allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
     if allow:
         accounts = [a for a in accounts if any(str(a).startswith(p) for p in allow)]
+    # Only the selected runtime launches: hedges and successors stay on it (running backends elsewhere finish normally).
+    runtime = common.selected_runtime(cfg)
+    accounts = [a for a in accounts if providers.get(a, "kaggle") == runtime]
     actions = []
     if not s["enabled"] and not s["min_backends"]:
         return actions
@@ -441,13 +445,13 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
         out = []
         for a in accounts:
             st = stats.get(a) or {}
+            provider = providers.get(a, "kaggle")
+            quota = quota_left_h.get(a, 0) if provider == "kaggle" else math.inf
             if a in busy or a in off or now < st.get("cooldown_until", 0) \
-                    or quota_left_h.get(a, math.inf) < s["min_quota_hours"]:
+                    or quota < s["min_quota_hours"]:
                 continue
             out.append(a)
-        # Accounts missing from quota_left_h are not Kaggle-metered (Colab). They come first: Colab is the
-        # recommended runtime and Kaggle accounts are the overflow; within each group the ranking decides.
-        return sorted(out, key=lambda a: (a in quota_left_h, -account_score(a, stats, quota_left_h.get(a, 0))))
+        return sorted(out, key=lambda a: -account_score(a, stats, quota_left_h.get(a, 0)))
 
     models = set(dmodels) | {b["model_key"] for b in backends} | {p["model_key"] for p in pending.values()}
     if s["min_backends"]:

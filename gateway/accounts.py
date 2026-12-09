@@ -9,6 +9,7 @@ On Linux/macOS a `kgN` wrapper script is also written for using the kaggle CLI b
 Only files this module created are ever removed again (remove_account(delete_credentials=True)).
 """
 import json, os, pathlib, re, stat, subprocess, sys
+import yaml
 from . import common, kaggle, yamledit
 
 TOKEN_RE = re.compile(r"KGAT_[0-9a-fA-F]{32}")
@@ -143,6 +144,23 @@ def add_account(token, name=None, cfg=None, run=None, log=lambda *a: None):
         fail(str(e))
     log(f"added {name} = {user}")
     return {"name": name, "user": user, "home": str(home), "wrapper": str(wrapper) if wrapper in made else None}
+
+
+def add_colab(auth="oauth2"):
+    """Add the single Colab runtime account and select its L4-sized default model."""
+    from . import setup
+    if auth not in ("oauth2", "adc"):
+        raise AccountError("Colab auth must be oauth2 or adc")
+    entry = {"name": "colab", "provider": "colab", "auth": auth}
+    with common.state_lock():
+        txt = common.CONFIG_FILE.read_text(encoding="utf-8")
+        # checked under the lock so two concurrent adds cannot both pass
+        cfg = yaml.safe_load(txt) or {}
+        if any(common.account_provider(a.get("name"), cfg) == "colab" for a in cfg.get("accounts") or []):
+            raise AccountError("a Colab runtime is already configured")
+        new = setup._set(yamledit.append_account(txt, entry), "default_model", setup.COLAB_MODEL)
+        yamledit.atomic_write(common.CONFIG_FILE, new)
+    return entry
 
 
 def set_disabled(name, disabled):

@@ -7,7 +7,7 @@ guarded against browsers on other sites: state-changing calls need the `X-Kllm-P
 cross-site page cannot set it without a CORS preflight, which is never granted) and the Host header
 must be a local name (DNS rebinding).
 """
-import asyncio, json, os, re, secrets, shlex, subprocess, sys, threading, time, urllib.parse
+import asyncio, json, os, re, secrets, shlex, shutil, subprocess, sys, threading, time, urllib.parse
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse, PlainTextResponse
 import yaml
@@ -195,14 +195,14 @@ def compute_alerts(cfg, state, demand, supervisor_on, now=None, models=None):
             same = [x for x in state.get("backends", []) if x is not b and x.get("model_key") == b.get("model_key")]
             pend = [p for p in (state.get("pending") or {}).values() if p.get("model_key") == b.get("model_key")]
             if not same and not pend:
-                add(f"expiring-{b['account']}", "info", f"Backend {b['account']} hits Kaggle's session cap in {int(left // 60)} min "
+                add(f"expiring-{b['account']}", "info", f"Backend {b['account']} hits its session cap in {int(left // 60)} min "
                     "and has no successor yet.", "backends", account=b["account"])
     for a, p in (state.get("pending") or {}).items():
         age = now - p.get("started", now)
         if p.get("phase") in ("error", "crash"):
             add(f"launch-failed-{a}", "crit", f"Launch of {p.get('model_key')} on {a} failed.", "backends", account=a)
         elif not p.get("boot_at") and age > s["queue_timeout_seconds"]:
-            add(f"queued-{a}", "warn", f"Launch on {a} has sat in Kaggle's queue for {int(age // 60)} min.", "backends", account=a)
+            add(f"queued-{a}", "warn", f"Launch on {a} has waited for capacity for {int(age // 60)} min.", "backends", account=a)
         elif age > s["load_timeout_minutes"] * 60:
             add(f"stuck-{a}", "crit", f"Launch on {a} has not become ready after {int(age // 60)} min.", "backends", account=a)
     waiting = {m: d.get("waiting", 0) for m, d in ((demand or {}).get("models") or {}).items() if d.get("waiting")}
@@ -615,9 +615,13 @@ def make_router(R):
                 "clients": clients, "traffic": traffic,
                 "supervisor": bool(supervisor_on()), "autoscale": scheduler.settings(cfg)["enabled"],
                 "models": [k for k, m in R._registry().items() if not media.problems(m)],
-                "accounts": [{"name": a["name"], "disabled": bool(a.get("disabled")), "allowed": account_allowed(cfg, a["name"]),
+                "accounts": [{"name": a["name"], "provider": common.account_provider(a["name"], cfg),
+                              "disabled": bool(a.get("disabled")), "allowed": account_allowed(cfg, a["name"]),
                               "busy": a["name"] in {x["account"] for x in s.get("backends", [])} | set(s.get("pending", {})),
-                              "left_h": round(common.quota_left_h(a["name"], s), 1)}
+                              "left_h": round(common.quota_left_h(a["name"], s), 1)
+                              if common.kaggle_metered(a["name"], cfg) else None,
+                              "limit_h": round(common.quota_total(a["name"], s) / 3600, 1)
+                              if common.kaggle_metered(a["name"], cfg) else None}
                              for a in cfg.get("accounts") or []]}
 
     @r.post("/admin/api/backends/launch")
@@ -874,11 +878,16 @@ def make_router(R):
         for row in rep["accounts"]:
             a = by_name[row["name"]]
             row["allowed"] = account_allowed(cfg, row["name"])
-            try:
-                kind, where = kaggle.resolve_credentials(a)
-                row["credentials"] = {"ok": True, "kind": kind, "where": where}
-            except kaggle.NoCredentials as e:
-                row["credentials"] = {"ok": False, "error": str(e)}
+            if row["provider"] == "colab":
+                binary = a.get("colab_bin") or shutil.which("colab")
+                row["credentials"] = ({"ok": True, "kind": f"colab CLI ({a.get('auth') or 'oauth2'})", "where": binary}
+                                      if binary else {"ok": False, "error": "colab CLI not found"})
+            else:
+                try:
+                    kind, where = kaggle.resolve_credentials(a)
+                    row["credentials"] = {"ok": True, "kind": kind, "where": where}
+                except kaggle.NoCredentials as e:
+                    row["credentials"] = {"ok": False, "error": str(e)}
             row["model_key"] = (running.get(row["name"]) or (s.get("pending") or {}).get(row["name"]) or {}).get("model_key")
             row["removable_credentials"] = [str(p) for p in acct_mod.removable_credentials(row["name"])]
             st = (s.get("accounts") or {}).get(row["name"]) or {}
@@ -907,7 +916,7 @@ def make_router(R):
         quotas = s.get("quota") or {}
         last_sync = max([q.get("synced_at", 0) for q in quotas.values()] or [0])
         acct_list = [a for a in cfg.get("accounts") or [] if common.kaggle_metered(a["name"], cfg)]
-        if (now - last_sync > 1800 or any(a["name"] not in quotas for a in acct_list)):
+        if acct_list and (now - last_sync > 1800 or any(a["name"] not in quotas for a in acct_list)):
             async def _bg_sync():
                 try:
                     for a in acct_list:
@@ -935,7 +944,8 @@ def make_router(R):
         b = await body_of(request)
         target = (b.get("account") or "").strip()
         cfg = R.cfg_fresh()
-        accounts_to_sync = [a for a in cfg.get("accounts") or [] if not target or a.get("name") == target]
+        accounts_to_sync = [a for a in cfg.get("accounts") or []
+                            if common.kaggle_metered(a.get("name"), cfg) and (not target or a.get("name") == target)]
         if not accounts_to_sync:
             raise Bad(f"account '{target}' not found" if target else "no accounts configured")
 
@@ -998,6 +1008,12 @@ def make_router(R):
     @guarded
     async def api_account_add(request: Request):
         b = await body_of(request)
+        if b.get("provider") == "colab":
+            res = await asyncio.to_thread(acct_mod.add_colab, str(b.get("auth") or "oauth2"))
+            bust()
+            return ok(msg="added Colab L4 runtime; the colab CLI keeps its own sign-in", **res)
+        if b.get("provider") not in (None, "", "kaggle"):
+            raise Bad("provider must be colab or kaggle")
         res = await asyncio.to_thread(acct_mod.add_account, str(b.get("token") or ""), b.get("name"), R.cfg_fresh())
         bust()
         return ok(msg=f"added {res['name']} ({res['user']}). Kaggle only gives GPUs to phone-verified accounts.", **res)
@@ -1160,7 +1176,7 @@ def make_router(R):
                 "default_image_model": cfg.get("default_image_model"), "default_video_model": cfg.get("default_video_model"),
                 "health_interval_seconds": cfg.get("health_interval_seconds", 30), "health_fail_limit": cfg.get("health_fail_limit", 3),
                 "session_seconds": cfg.get("session_seconds", 39600), "prelaunch_lead_seconds": cfg.get("prelaunch_lead_seconds", 1500),
-                "desired_pool": cfg.get("desired_pool", 0), "local_fallback_enabled": bool(lf.get("enabled")),
+                "desired_pool": cfg.get("desired_pool", 0), "runtime": common.selected_runtime(cfg), "local_fallback_enabled": bool(lf.get("enabled")),
                 "local_fallback_url": lf.get("url"), "relay": f"{cfg.get('relay_host', '127.0.0.1')}:{cfg.get('relay_port', 8080)}",
                 "litellm_enabled": bool(cfg.get("litellm_enabled")), "kernel_slug": cfg.get("kernel_slug"),
                 "models_file": str(common.MODELS_FILE), "config_file": str(common.CONFIG_FILE), "root": str(common.ROOT)}
@@ -1229,6 +1245,11 @@ def make_router(R):
                 raise Bad(f"'{v}' is not a chat model")
             R._set_config_value("default_model", v)
             msg = f"default model = {v}"
+        elif key == "runtime":
+            if v not in common.PROVIDERS:
+                raise Bad(f"runtime must be one of: {', '.join(common.PROVIDERS)}")
+            R._set_config_value("runtime", v)
+            msg = f"runtime = {v}: only {v} accounts launch from now on (running backends finish normally)"
         elif key == "local_fallback_enabled":
             on = parse_value(("bool", None, None), v, key)
             lf = R.cfg().get("local_fallback")
