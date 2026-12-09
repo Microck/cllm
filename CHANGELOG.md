@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 (2026-12-09)
+
+- The panel and tool configs say GPU pool and cllm (cloud GPU) instead of naming Kaggle, since Colab runs them too.
+- README and docs cover Colab, requirements, connecting tools, updating and uninstalling.
+
 ## 0.4.0 (2026-12-09)
 
 - Renamed to cllm: the commands are `cllm` and `claude-cllm`, clients ask for model `cllm`, config lives in
