@@ -117,3 +117,14 @@ def test_token_account_env_clears_conflicting_kaggle_vars(home):
     assert env["KAGGLE_API_TOKEN"] == tok and env["KEEP"] == "1"
     for k in ("KAGGLE_CONFIG_DIR", "KAGGLE_USERNAME", "KAGGLE_KEY"):
         assert k not in env
+
+
+def test_kernel_title_follows_the_slug():
+    """Kaggle names a pushed kernel from its title; a title that differs from the slug pushes a kernel cllm never polls."""
+    import json
+    from gateway import common, orchestrator as orch
+    cfg = {"accounts": [{"name": "kg1", "user": "u"}], "kernel_slug": "kllm-server", "gist_id": "g",
+           "gist_token": "t", "gist_user": "x", "extra_server_args": []}
+    bdir, ref = orch.render_kernel(cfg, "kg1", common.resolve_model("qwen4-35b-a3b-cyber-kaggle"), "k", 3600)
+    meta = json.loads((bdir / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert ref == meta["id"] == "u/kllm-server" and meta["title"] == "kllm-server"

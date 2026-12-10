@@ -8,7 +8,7 @@ either kind of Kaggle credential:
 On Linux/macOS a `kgN` wrapper script is also written for using the kaggle CLI by hand (never needed by cllm).
 Only files this module created are ever removed again (remove_account(delete_credentials=True)).
 """
-import json, os, pathlib, re, stat, subprocess, sys
+import json, os, pathlib, re, shlex, stat, subprocess, sys
 import yaml
 from . import common, kaggle, yamledit
 
@@ -94,9 +94,11 @@ def add_account(token, name=None, cfg=None, run=None, log=lambda *a: None):
         entry = {"name": name, "kaggle_config_dir": str(home / ".kaggle")}
     made = [cred_file]
     if os.name != "nt":
-        kaggle_bin = os.path.expanduser(cfg.get("kaggle_bin") or "kaggle")
+        # The same kaggle CLI cllm runs: a `uv tool install` keeps it inside cllm's venv, off PATH, so a bare `kaggle`
+        # here made the wrapper fail with "kaggle: not found".
+        kaggle_cmd = shlex.join(kaggle.kaggle_command(cfg))
         wrapper.parent.mkdir(parents=True, exist_ok=True)
-        wrapper.write_text(f'#!/bin/sh\nHOME=$HOME/{home.name} exec {kaggle_bin} "$@"\n', encoding="utf-8")
+        wrapper.write_text(f'#!/bin/sh\nHOME=$HOME/{home.name} exec {kaggle_cmd} "$@"\n', encoding="utf-8")
         wrapper.chmod(0o755)
         made.append(wrapper)
     secret = cred if kind == "token" else cred["key"]

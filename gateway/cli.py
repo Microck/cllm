@@ -499,7 +499,8 @@ def cmd_account(args):
     except accounts.AccountError as e:
         print("error:", e); raise SystemExit(1)
     print(f"added {r['name']} = {r['user']}  (credentials {r['home']}/.kaggle, mode 600; wrapper {r['wrapper']})")
-    print("Note: Kaggle gives GPUs only to phone-verified accounts; an unverified one is skipped automatically.")
+    print("Note: Kaggle gives GPUs and internet only to phone-verified accounts; an unverified one's launches fail. "
+          "Verify at https://www.kaggle.com/settings (Phone verification).")
 
 def cmd_doctor(args):
     """End-to-end check of everything a harness needs: relay, pool, auth, context, tool calls,

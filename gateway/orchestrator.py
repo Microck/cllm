@@ -79,7 +79,10 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
     _acct = next((a for a in cfg["accounts"] if a.get("name") == account), {})
     _ov = lambda f, d: _acct.get(f, d)
     slug = _ov("kernel_slug", cfg.get("kernel_slug", "cllm-server"))
-    title = _ov("kernel_title", "cllm-server")
+    # Kaggle names a pushed kernel from its title, not from the metadata id, so the title defaults to the slug: a
+    # `kernel_slug` set without a matching title (kllm-server left over from the rename) pushed microck65/cllm-server
+    # while cllm polled microck65/kllm-server, and the launch sat in "launching" forever (2026-12-10).
+    title = _ov("kernel_title", slug)
     ref = f"{user}/{slug}"
     bdir = BUILD_ROOT / account
     if bdir.exists():

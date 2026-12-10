@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.4 (2026-12-10)
+
+- A Kaggle kernel's title now defaults to its slug. Kaggle names a pushed kernel from the title, so a `kernel_slug`
+  set without a matching `kernel_title` pushed one kernel while cllm polled another, and the launch showed
+  "launching" forever even after the kernel had stopped.
+- The `kgN` wrapper that `cllm account add` writes runs the same kaggle CLI cllm uses. It ran a bare `kaggle`
+  from PATH, which a `uv tool install` does not provide.
+- `cllm account add` no longer claims an unverified Kaggle account is skipped automatically; it says its launches
+  fail and where to verify the phone.
+
 ## 0.4.3 (2026-12-10)
 
 - A backend that just came up no longer takes two queued requests that cannot fit in its context together. Before

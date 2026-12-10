@@ -1,5 +1,5 @@
 """Account add (mocked Kaggle check), disable/enable, remove with credential-file safety."""
-import json, os, stat, subprocess, types
+import json, os, shlex, stat, subprocess, types
 import pytest, yaml
 from gateway import accounts, common
 
@@ -37,6 +37,8 @@ def test_add_account_creates_creds_wrapper_and_config_line(env):
     w = env / ".local" / "bin" / "kg2"
     if os.name != "nt":                                          # convenience wrapper for the kaggle CLI by hand
         assert w.exists() and os.access(w, os.X_OK) and ".kaggle_home2" in w.read_text(encoding="utf-8")
+        from gateway import kaggle as kg                         # the CLI cllm itself runs, not a bare `kaggle` on PATH
+        assert shlex.join(kg.kaggle_command(common.load_config())) in w.read_text(encoding="utf-8")
     else:
         assert not w.exists() and r["wrapper"] is None           # a #!/bin/sh script cannot run on Windows
     cfg = yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))
