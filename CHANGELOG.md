@@ -27,7 +27,7 @@
   or the account is cooling down after an error (with the error). The "failed to start" message no longer says
   Kaggle when the launch was on Colab.
 - `provider: colab|kaggle` on a model entry pins it to that provider's accounts, whatever `runtime:` says. New
-  entry `qwen4-35b-a3b-cyber-kaggle` runs Qwen4 Cyber on Kaggle's two T4s (not yet proven there).
+  entry `qwen4-35b-a3b-cyber-kaggle` runs Qwen4 Cyber on Kaggle's two T4s (26.6 tok/s measured).
 - Removed the files inherited from upstream that this fork does not use: code of conduct, contributing and security
   guides, citation file, issue and PR templates, the landing page, the PyPI page and the release and Pages workflows.
 

@@ -55,7 +55,7 @@ models:
     llamacpp_build: b12977
     # Same layout as the Colab entry: n-gram table in host RAM, 17.1 GB of weights split by layer over both T4s
     # (llama.cpp's default -sm layer). Kaggle VMs have ~31 GB of RAM against Colab's 53, so the prompt cache is
-    # halved to keep the 11.5 GB table and the page cache resident. Not yet proven on Kaggle.
+    # halved to keep the 11.5 GB table and the page cache resident. Measured 2026-12-10: 26.6 tok/s on 2xT4.
     args: ["--load-mode", "mmap", "--lazy-mode", "off", "-ot", "per_layer_token_embd=CPU",
            "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-ram", "4096"]
     desc: "Qwen4 35B A3B Cyber (Q3_K_M) on Kaggle 2xT4: 96K context, n-gram table in host RAM."

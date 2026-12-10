@@ -6,7 +6,7 @@ cllm ships a registry of models in `models.yaml` and can add any GGUF or diffuse
 | key | what | context | measured on 2×T4 |
 |---|---|---|---|
 | **qwen4-35b-a3b-cyber** (Colab default) | Qwen4-35B-A3B MoE, Q3_K_M with its n-gram table kept in host RAM | 96K | runs on one Colab L4 |
-| **qwen4-35b-a3b-cyber-kaggle** | the same weights pinned to Kaggle (`provider: kaggle`) | 96K | untested on 2×T4 |
+| **qwen4-35b-a3b-cyber-kaggle** | the same weights pinned to Kaggle (`provider: kaggle`) | 96K | 26.6 tok/s on 2×T4 (2026-12-10) |
 | **qwen3.8-27b** (+ `-vision`, `-abliterated`, `-256k` variants) | Qwen3.8-27B dense, thinking; highest answer quality | 128K (256K variants) | 16 to 19 t/s median over 6,889 real requests (99.3% success, up to 190K context) |
 | **qwen3.6-35b-abliterated** (Kaggle default) | Qwen3.6-35B-A3B MoE, thinking | **256K** | 70 t/s short · 54 t/s @ 90K · 43 t/s @ 209K |
 | qwen3-coder-30b-abliterated | Qwen3-Coder-30B-A3B MoE, no thinking | 96K | 84 t/s short · 48 t/s @ 43K · 35 t/s @ 84K |
