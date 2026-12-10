@@ -46,11 +46,12 @@ def free_kernel(cfg, record):
     rc, out = kaggle.delete_kernel(account, ref)
     return f"delete {'ok' if 'deleted successfully' in out.lower() else out.strip()[:80]}"
 
-def pick_next_account(cfg, state, skip=()):
-    """Round-robin over the selected runtime's accounts (common.selected_runtime), skipping any in `skip`.
-    The other provider's accounts are never picked, so a busy Colab account does not fall through to Kaggle."""
+def pick_next_account(cfg, state, skip=(), runtime=None):
+    """Round-robin over one runtime's accounts, skipping any in `skip`: `runtime` (the model's, from
+    common.model_runtime) or else the selected one. The other provider's accounts are never picked, so a busy Colab
+    account does not fall through to Kaggle."""
     from .scheduler import disabled_accounts
-    runtime = common.selected_runtime(cfg)
+    runtime = runtime or common.selected_runtime(cfg)
     accts = [a["name"] for a in cfg["accounts"] if common.account_provider(a["name"], cfg) == runtime]
     allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
     if allow:
@@ -248,7 +249,7 @@ def launch(model_key=None, account=None, session_seconds=None, wait=True, log=pr
         # same account and overwrote each other's push (seen 2026-11-07: two launches -> kg9 v1, v2).
         with common.mutate_state() as s:
             busy = {b.get("account") for b in s.get("backends", [])} | set((s.get("pending") or {}).keys())
-            idx, account = pick_next_account(cfg, s, skip=busy)
+            idx, account = pick_next_account(cfg, s, skip=busy, runtime=common.model_runtime(model, cfg))
             if account in busy:
                 log("no free Kaggle account: every account already runs a backend or has a launch pending")
                 return None

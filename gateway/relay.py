@@ -1136,6 +1136,27 @@ def _model_broken(model):
     mf = (state().get("models_failing") or {}).get(model) or {}
     return mf.get("reason") if mf.get("until", 0) > time.time() else None
 
+def _wait_failed_msg(model, sset):
+    """Why a request gave up after max_wait_seconds, read from the supervisor's state, so the client sees "still
+    loading" or "cooling down after a tunnel error" instead of a blanket "no capacity"."""
+    why = _model_broken(model)
+    if why:
+        return f"cllm: '{model}' failed to start and is paused for an hour: {why}"
+    waited, s, now = sset["max_wait_seconds"], common.read_state(), time.time()   # fresh: runs once per timeout
+    for a, p in (s.get("pending") or {}).items():
+        if p.get("model_key") != model:
+            continue
+        mins = int((now - p.get("started", now)) // 60)
+        what = (f"the GPU on {a} is up and the model is still loading ({mins} min so far)" if p.get("boot_at")
+                else f"{a} is still waiting for a free GPU ({mins} min so far)")
+        return f"cllm: '{model}' not ready within {waited}s: {what}. The launch keeps going; retry in a few minutes."
+    for a, st in (s.get("accounts") or {}).items():
+        if st.get("cooldown_until", 0) > now and st.get("last_error"):
+            mins = int((st["cooldown_until"] - now) // 60) + 1
+            return (f"cllm: '{model}' not ready within {waited}s: the last launch on {a} failed "
+                    f"({st['last_error']}) and the account is cooling down for {mins} more min.")
+    return f"cllm: no capacity for '{model}' within {waited}s: no account could launch it."
+
 def _msg_hashes(payload):
     """Hash of the request's head (system + tools) and of each message, in order."""
     if not isinstance(payload, dict):
@@ -1573,10 +1594,8 @@ async def _proxy(path: str, request: Request):
             return _deferred_stream(path, request, send_body, payload, model, session, pin, t_arrive, sset)
         cands, held = await _admit_wait(model, session, pin, t_arrive, sset, request=request)
         if held is None:
-            why = _model_broken(model)
-            msg = (f"cllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}" if why
-                   else f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
-            return JSONResponse({"error": {"message": msg, "type": "no_capacity"}}, status_code=503)
+            return JSONResponse({"error": {"message": _wait_failed_msg(model, sset), "type": "no_capacity"}},
+                                status_code=503)
         label, resp = await _open(cands, request, send_body, path, session, held=held)
     else:
         label, resp = await _open(cands, request, send_body, path, session, held=held)
@@ -1789,9 +1808,7 @@ def _deferred_stream(path, request, body, payload, model, session, pin, t_arrive
                     pass
             cands, held = task.result()
             if held is None:
-                why = _model_broken(model)
-                yield _sse_error(path, f"cllm: '{model}' failed to start on Kaggle and is paused for an hour: {why}"
-                                 if why else f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s")
+                yield _sse_error(path, _wait_failed_msg(model, sset))
                 return
             held_to_release = held
             label, resp = await _open(cands, request, body, path, session, held=held)
@@ -2330,8 +2347,7 @@ async def _proxy_media(path: str, request: Request):
                                      "or enable autoscale.", "no_backend")
         cands, held = await _media_wait(model, pin, t_arrive, sset)
         if held is None:
-            return _media_error(503, f"cllm: no capacity for '{model}' within {sset['max_wait_seconds']}s",
-                                "no_capacity")
+            return _media_error(503, _wait_failed_msg(model, sset), "no_capacity")
     label, resp = await _media_open(cands, request, body, path, held)
     if label is None:
         return _media_error(502, f"cllm: all backends unreachable ({'; '.join(resp)}).", "all_down")

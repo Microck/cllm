@@ -57,6 +57,15 @@ def test_only_the_selected_runtime_launches():
                 demand({"big": {"waiting": 1}}))
     assert acts == [("launch", "big", "kg1", "demand")]
 
+def test_provider_pin_on_a_model_picks_its_runtime():
+    """`provider:` on a model entry overrides the selected runtime for that model only, so the picker can offer the
+    same weights on Colab and on Kaggle side by side."""
+    reg = {"big": {}, "big-kaggle": {"provider": "kaggle"}}
+    cfg = dict(CFG, accounts=[{"name": "kg1"}, {"name": "colab", "provider": "colab"}])   # runtime: colab
+    acts = plan(NOW, cfg, reg, "big", [], {}, ["kg1", "colab"], {}, {"kg1": 28.0},
+                demand({"big": {"waiting": 1}, "big-kaggle": {"waiting": 1}}))
+    assert sorted(acts) == [("launch", "big", "colab", "demand"), ("launch", "big-kaggle", "kg1", "demand")]
+
 def test_queued_launch_gets_hedged_but_kept():
     pending = {"kg1": {"model_key": "big", "started": NOW - 300}}       # no boot after 5 min
     acts = run(pending=pending, dem=demand({"big": {"waiting": 1}}))
@@ -268,6 +277,7 @@ def test_pick_next_account_stays_on_the_selected_runtime():
     assert orchestrator.pick_next_account(cfg, {})[1] == "colab"
     assert orchestrator.pick_next_account(cfg, {}, skip={"colab"})[1] == "colab"     # busy Colab never falls to Kaggle
     assert orchestrator.pick_next_account(dict(cfg, runtime="kaggle"), {})[1] == "kg1"
+    assert orchestrator.pick_next_account(cfg, {}, runtime="kaggle")[1] == "kg1"     # a model's `provider:` pin
     with pytest.raises(RuntimeError, match="No kaggle accounts"):
         orchestrator.pick_next_account({"runtime": "kaggle", "accounts": [{"name": "colab", "provider": "colab"}]}, {})
 

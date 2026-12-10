@@ -203,9 +203,10 @@ def cmd_rotate(args):
     else:  # rotate the oldest backend
         old = min(backends, key=lambda b: b.get("started", 0)) if backends else None
     busy = {b["account"] for b in backends}
-    idx, acct = orch.pick_next_account(cfg, s, skip=busy)
+    mkey = args.model or (old and old.get("model_key")) or cfg["default_model"]
+    idx, acct = orch.pick_next_account(cfg, s, skip=busy, runtime=common.model_runtime(common.resolve_model(mkey), cfg))
     print(f"rotating -> fresh backend on {acct} (replacing: {old['account'] if old else 'none'})")
-    new = orch.launch(model_key=args.model or (old and old.get("model_key")), account=acct, wait=True)
+    new = orch.launch(model_key=mkey, account=acct, wait=True)
     if new:
         if old:
             orch.stop(old["account"])

@@ -4290,6 +4290,14 @@ def start_tunnel(cf, port, proto="quic"):
                 url = m.group(0)
         except Exception:
             pass
+    if url is None:
+        # Say why: the Colab or Kaggle VM and this log vanish with the session, so the runner log is the only trace.
+        try:
+            with open(WORK + "/cloudflared.log") as f:
+                f.seek(mark); tail = [l.strip() for l in f.read().splitlines() if l.strip()][-4:]
+            log(f"cloudflared ({proto}) gave no url" + (" and exited" if p.poll() is not None else "") + ":", *tail)
+        except Exception:
+            pass
     TUNNEL.update(proc=p, url=url, proto=proto, born=time.time())
     return p, url
 
@@ -4640,11 +4648,17 @@ def main():
     if not wait_health(PORT, timeout=60):
         log("keep-alive proxy did not start; tunnelling directly")
         globals()["PORT"] = LLAMA_PORT
-    tproc, url = start_tunnel(cf, PORT)
-    if not url:
+    # The model took minutes to load, so a quick-tunnel refusal (trycloudflare rate-limits shared Colab and Kaggle
+    # IPs, and its edge has short hiccups) must not throw it away. Alternate QUIC and http2 (UDP may be blocked) with
+    # growing pauses for about 5 minutes before giving up.
+    tunnel_deadline, pause, proto = time.time() + 300, 10, "quic"
+    tproc, url = start_tunnel(cf, PORT, proto)
+    while not url and time.time() < tunnel_deadline:
         try: tproc.kill()
         except Exception: pass
-        tproc, url = start_tunnel(cf, PORT, "http2")            # QUIC/UDP may be blocked: try TCP
+        time.sleep(pause); pause = min(pause * 2, 60)
+        proto = "http2" if proto == "quic" else "quic"
+        tproc, url = start_tunnel(cf, PORT, proto)
     if not url:
         ntfy("error", stage="tunnel", note="no trycloudflare url parsed")
         log("tunnel url not found"); srv.kill(); sys.exit(1)

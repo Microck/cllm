@@ -123,6 +123,19 @@ def _stop_session(session):
 
 
 # ---- provider interface (called by the orchestrator / supervisor) --------------------------
+def _own_scope(name):
+    """argv prefix that runs the runner in its own transient systemd user scope, or [] without user systemd.
+    start_new_session alone leaves the runner in its caller's cgroup: `systemctl restart cllm` (KillMode=control-group)
+    or an agent shell's cleanup then kills it along with the Colab session it holds (seen 2026-12-10, a loaded L4
+    lost when the `cllm up` shell's scope was reaped). systemd-run --scope execs in place, so the pid stays the runner's."""
+    if not shutil.which("systemd-run"):
+        return []
+    probe = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "true"],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    return (["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit=cllm-runner-{name}"]
+            if probe.returncode == 0 else [])
+
+
 def start(acct, kernel_path, log_path):
     """Start a detached runner for one launch. Returns (ok, message, fields for the launch record)."""
     session = session_for(acct, f"cllm-{acct['name']}-{secrets.token_hex(4)}")
@@ -130,7 +143,7 @@ def start(acct, kernel_path, log_path):
         return False, "colab CLI not found: install google-colab-cli and sign in (`colab new` once)", {}
     pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "ab") as log:
-        p = subprocess.Popen([sys.executable, "-m", "gateway.colab", "--session", session.name,
+        p = subprocess.Popen(_own_scope(session.name) + [sys.executable, "-m", "gateway.colab", "--session", session.name,
                               "--auth", session.auth, "--gpu", session.gpu, "--colab-bin", session.colab_bin,
                               str(kernel_path)],
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,

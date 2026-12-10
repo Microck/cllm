@@ -178,3 +178,22 @@ def test_compaction_detector_ignores_marker_inside_other_text():
     assert not relay._is_compaction_request(as_file)
     in_tool_result = {"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": marker}]}]}
     assert not relay._is_compaction_request(in_tool_result)
+
+
+def test_wait_timeout_message_says_why_the_model_is_not_ready():
+    """A request that outwaits max_wait_seconds learns whether the launch is queued, loading or cooling down."""
+    import time
+    from gateway import common, relay
+    sset, now = {"max_wait_seconds": 1800}, time.time()
+
+    def msg(state):
+        common.write_state(dict({"backends": [], "pending": {}, "accounts": {}}, **state))
+        return relay._wait_failed_msg("m1", sset)
+
+    assert "colab is still waiting for a free GPU (3 min so far)" in msg(
+        {"pending": {"colab": {"model_key": "m1", "started": now - 200}}})
+    assert "is up and the model is still loading (10 min so far)" in msg(
+        {"pending": {"colab": {"model_key": "m1", "started": now - 650, "boot_at": now - 600}}})
+    assert "failed (kernel error: tunnel) and the account is cooling down for 5 more min" in msg(
+        {"accounts": {"colab": {"cooldown_until": now + 270, "last_error": "kernel error: tunnel"}}})
+    assert msg({}).endswith("no account could launch it.")

@@ -33,6 +33,12 @@ real window (256K for the default model) and sizes max-output to the model: **~2
 - **Runtime and Colab accounts:** `runtime: colab` or `runtime: kaggle` picks which accounts launch. A Colab account
   is `{name: colab, provider: colab}` with optional `auth: oauth2|adc` (the colab CLI's own sign-in) and
   `gpu: T4|L4|A100|H100|G4` (default L4). Colab sessions spend compute units, not Kaggle quota.
+  A model entry with `provider: colab` or `provider: kaggle` in `models.yaml` ignores `runtime:` and launches only on
+  that provider's accounts, so the same weights can appear twice in a model picker, one per GPU.
+- **Wait limits:** `autoscale.max_wait_seconds` (default 1200) is how long a request waits for a backend to start
+  before it gets a 503 that says whether the launch is queued, loading or cooling down. Keep it at or below your
+  client's timeout (opencode: `headerTimeout`). `autoscale.queue_timeout_seconds` (default 240) is when a launch still
+  waiting for a GPU counts as stuck; with a single account, raise it so a queued Colab launch keeps retrying.
 - **Accounts without wrapper scripts:** per account, `kaggle_json: /path/kaggle.json` or
   `kaggle_config_dir: /dir/with/kaggle.json` (credentials go to the kaggle CLI by environment, never on
   the command line). Old `kg1..kgN` wrapper scripts keep working when neither key is set.

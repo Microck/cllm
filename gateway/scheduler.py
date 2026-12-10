@@ -414,9 +414,8 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
     allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
     if allow:
         accounts = [a for a in accounts if any(str(a).startswith(p) for p in allow)]
-    # Only the selected runtime launches: hedges and successors stay on it (running backends elsewhere finish normally).
-    runtime = common.selected_runtime(cfg)
-    accounts = [a for a in accounts if providers.get(a, "kaggle") == runtime]
+    # Each model launches only on its runtime's accounts (common.model_runtime: its `provider:` pin, else the selected
+    # runtime), so hedges and successors stay there. Running backends elsewhere finish normally.
     actions = []
     if not s["enabled"] and not s["min_backends"]:
         return actions
@@ -441,9 +440,12 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
             actions.append(("retire", b["account"], "session budget used up"))
 
     # candidate accounts for new launches, best first
-    def free_accounts():
+    def free_accounts(m):
+        want_provider = common.model_runtime(registry.get(m), cfg)
         out = []
         for a in accounts:
+            if providers.get(a, "kaggle") != want_provider:
+                continue
             st = stats.get(a) or {}
             provider = providers.get(a, "kaggle")
             quota = quota_left_h.get(a, 0) if provider == "kaggle" else math.inf
@@ -526,7 +528,7 @@ def plan(now, cfg, registry, default_model, backends, pending, accounts, stats, 
         if len(stuck_pend) >= s["max_queued_per_model"]:
             deficit = 0
         if deficit > 0:
-            for a in free_accounts():
+            for a in free_accounts(m):
                 if deficit <= 0 or running_total >= total_budget + len(stuck_pend):
                     break
                 why = "hedge: " + ",".join(stuck_pend) + " queued/slow" if stuck_pend else \

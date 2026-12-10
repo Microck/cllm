@@ -32,6 +32,12 @@
           "reasoning": true,
           "limit": { "context": 98304, "output": 8192 }
         },
+        "qwen4-35b-a3b-cyber-kaggle": {
+          "name": "Qwen4 35B A3B Cyber (Kaggle 2xT4, thinking, 96K)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 98304, "output": 8192 }
+        },
         "qwen3.8-27b": {
           "name": "Qwen3.8 27B (thinking, 128K)",
           "tool_call": true,

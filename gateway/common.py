@@ -246,6 +246,13 @@ def selected_runtime(cfg=None):
         return cfg["runtime"]
     return "colab" if any(account_provider(a.get("name"), cfg) == "colab" for a in cfg.get("accounts") or []) else "kaggle"
 
+def model_runtime(model, cfg=None):
+    """Runtime a model launches on. `provider: colab|kaggle` on its models.yaml entry pins it, so one set of weights
+    can sit in the picker twice (Colab L4 and Kaggle 2xT4) and the request's model id picks the GPU. Unpinned
+    models follow selected_runtime()."""
+    p = (model or {}).get("provider")
+    return p if p in PROVIDERS else selected_runtime(cfg)
+
 # GPUs a Colab runtime can ask for (`colab new --gpu`), with the VRAM llama.cpp can use on each. TPUs are left out:
 # llama.cpp cannot use them. Kaggle has no choice: every kernel gets two T4s.
 COLAB_GPUS = {"T4": 15, "L4": 22.5, "A100": 40, "H100": 80, "G4": 96}
