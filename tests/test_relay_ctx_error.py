@@ -118,6 +118,22 @@ def test_kv_budget_admission(monkeypatch):
     assert relay._slot_free(lab, {"est_tokens": 200000})                 # an idle backend always admits (server decides)
 
 
+def test_kv_budget_before_the_first_slots_reading(monkeypatch):
+    """A backend that just came up has no /slots reading yet; its queued requests must still not overflow it."""
+    from gateway import common
+    lab = "kaggle:colab"
+    monkeypatch.setattr(relay, "cfg", lambda: {"autoscale": {"sessions_per_backend": 2}})
+    monkeypatch.setattr(relay.scheduler, "settings", lambda c: {"sessions_per_backend": 2})
+    common.write_state({"backends": [{"account": "colab", "ctx": 98304}], "pending": {}})
+    relay._kv_used.pop(lab, None); relay._kv_recent.pop(lab, None)
+    relay.ROUTER.inflight[lab] = 0
+    assert relay._slot_free(lab, {"est_tokens": 61000})                  # first queued request goes
+    relay.ROUTER.inflight[lab] = 1
+    assert not relay._slot_free(lab, {"est_tokens": 61000})              # the observed failure: second must wait
+    assert relay._slot_free(lab, {"est_tokens": 10000})                  # a small one still fits next to it
+    relay.ROUTER.inflight[lab] = 0
+
+
 def test_compaction_fast_path_then_flattened_fallback(monkeypatch):
     bodies = []
     tool_call = [_ev("message_start", message={"usage": {}}),

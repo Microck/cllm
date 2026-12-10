@@ -1053,14 +1053,26 @@ KV_OUTPUT_RESERVE = 8192 # output headroom reserved per running request and for 
 def _est_tokens(session):
     return int((session or {}).get("est_tokens") or 0)
 
+def _backend_ctx(label):
+    """Context a backend was launched with (state backends[].ctx), 0 when unknown. Read fresh: only the first
+    seconds of a backend's life, before any /slots reading, need it."""
+    acct = label.split(":", 1)[-1]
+    return next((int(b.get("ctx") or 0) for b in common.read_state().get("backends", []) if b.get("account") == acct), 0)
+
 def _kv_fits(label, session):
-    u = _kv_used.get(label)
-    if not u or time.time() - u[0] > 20:
-        return True                         # unknown (no fresh /slots data): fall back to slot counting
-    _, n_ctx, used = u
     r = _kv_recent.get(label)
-    if r and time.time() - r[0] < 20:
-        used = max(used, r[1] + KV_OUTPUT_RESERVE)
+    recent = r[1] + KV_OUTPUT_RESERVE if r and time.time() - r[0] < 20 else 0
+    u = _kv_used.get(label)
+    if u and time.time() - u[0] <= 20:
+        _, n_ctx, used = u
+        used = max(used, recent)
+    else:
+        # No /slots reading yet. A backend that just came up admits every request queued for it in the same tick, before
+        # the poller has looked at it (2026-12-10: two ~61K opencode requests on a 96K L4 -> "Context size has been
+        # exceeded"), so count the last admission's estimate against the context the backend was launched with.
+        n_ctx, used = _backend_ctx(label), recent
+        if not n_ctx or not used:
+            return True                     # nothing known: fall back to slot counting
     return used + _est_tokens(session) + KV_OUTPUT_RESERVE <= n_ctx
 
 def _slot_free(label, session=None):

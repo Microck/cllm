@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3 (2026-12-10)
+
+- A backend that just came up no longer takes two queued requests that cannot fit in its context together. Before
+  the relay's first `/slots` reading it now counts the last admitted request against the backend's launch context,
+  instead of admitting the second one blind (two ~61K opencode requests on a 96K L4 failed with "Context size has
+  been exceeded").
+
 ## 0.4.2 (2026-12-10)
 
 - A loaded model no longer dies when the Cloudflare quick tunnel fails to open: the kernel retries for about
