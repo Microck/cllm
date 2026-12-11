@@ -48,7 +48,43 @@ qwen4-35b-a3b-cyber  (~18 GB)
   entry (gpt-oss-20b: `active_b: 3.6`).
 
 Estimates land within about 25% of the speeds measured on 2×T4 and L4 (Qwen4 on Kaggle: 28.9 estimated, 26.6
-measured). Use them to rank GPUs, not as a promise.
+measured), but a model can be far off: Qwen4 Cyber estimates 85.9 tok/s on an L4 and measures 37.9. Use estimates to
+rank GPUs, not as a promise, and bench the model to get a real number.
+
+No public database has llama.cpp speeds per model, quant and GPU, and llama.cpp cannot time a model without loading
+its weights, so a real number needs one run on a GPU:
+
+```bash
+cllm bench qwen4-35b-a3b-cyber          # now: starts a GPU for it if none serves it, waits, prints tok/s
+cllm bench qwen4-35b-a3b-cyber --next   # queue it: runs the next time the model is up and idle
+cllm bench                              # list the queue
+```
+
+The bench is one fixed request: about 2,000 tokens of prompt (prefill speed) and exactly 256 tokens out (decode
+speed). It goes through the relay like any request, so it lands in `logs/requests.jsonl` (client `cllm bench`) and
+`cllm speed` shows it as measured. A queued bench costs nothing extra: it uses a GPU that started anyway.
+
+## Can I use another engine than llama.cpp?
+Yes, for text models: vLLM. llama.cpp stays the main engine: it is the one cllm tunes and tests, and it is the only
+one `cllm speed` can estimate (it reads GGUF quant sizes). vLLM is opt-in per model:
+
+```bash
+cllm add Qwen/Qwen2.5-7B-Instruct-AWQ --engine vllm    # a transformers repo (safetensors: bf16, AWQ or GPTQ)
+```
+
+This writes an entry with `runtime: vllm`. To switch an existing entry, set `runtime: vllm` and point `hf:` at a
+transformers-format repo; vLLM does not take the GGUF files llama.cpp uses. On launch the kernel installs vLLM
+(2 to 4 minutes on each boot), runs `vllm serve` across every GPU (both T4s on Kaggle), and uses fp16 on T4s, which
+have no bf16. vLLM serves both the OpenAI and Anthropic APIs. Coding tools send tools on every request, and vLLM
+needs a tool-call parser for the model's family to accept them: `cllm add` writes one into the entry's `args`
+(Qwen, Llama, Mistral, gpt-oss, DeepSeek V3, GLM-4.5 and Gemma 4 families) and warns when it knows none.
+
+What differs from llama.cpp:
+- vLLM is faster when many requests run at once on a big GPU (A100, H100). For one user on a T4 or L4, llama.cpp is
+  usually as fast and starts minutes sooner.
+- The relay's per-slot context checks read llama.cpp's `/slots`, so they do not apply; vLLM queues requests itself.
+- Its speed in the request log is timed from the first token, not reported by the engine, so it reads slightly low.
+- New `runtime: vllm` entries are tagged `unverified` until you have run them.
 
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all

@@ -156,3 +156,74 @@ def table(key, models, meas):
                      "tps": round(tps, 1) if tps else None, "source": src,
                      "prefill": own.get(gpu, {}).get("prefill")})
     return sorted(rows, key=lambda r: (not r["fits"], -(r["tps"] or 0)))
+
+
+# ---- cllm bench: one fixed request on a real GPU ---------------------------------------------------------------
+# The prompt is ~2K tokens of seeded word salad (prefill speed) and the reply is forced to BENCH_OUT tokens with
+# ignore_eos (decode speed). Word salad, not repeated text: Qwen4 Cyber's n-gram drafting would speed up a decode
+# that copies its prompt. The request goes through the relay like any other (so it is logged in requests.jsonl
+# with its GPU and `cllm speed` counts it as measured); the user agent marks it as client "cllm bench".
+BENCH_OUT = 256
+BENCH_UA = "cllm-bench"
+
+
+def bench_payload(key):
+    import random
+    rng = random.Random(7)
+    vocab = ("harbor lantern granite orbit velvet signal copper meadow thunder ledger saffron canyon pixel "
+             "quarry ember willow cobalt anchor tundra glacier falcon prism bramble walnut").split()
+    notes = " ".join(rng.choice(vocab) for _ in range(1600))
+    return {"model": key, "stream": True, "stream_options": {"include_usage": True},
+            "max_tokens": BENCH_OUT, "temperature": 0, "ignore_eos": True,
+            "cache_prompt": False,          # llama.cpp: prefill the whole prompt even if a slot has it cached
+            "messages": [{"role": "user", "content": "Notes: " + notes + "\n\nWrite a long, original essay about "
+                          "the history of lighthouses. Do not quote the notes."}]}
+
+
+def run_bench(key, relay=None, timeout=3600):
+    """Send the bench request through the relay and wait for it (the relay starts a GPU if none serves `key`).
+    -> {"tps", "prefill", "out"}. llama.cpp reports its own timings; other engines are timed from the first token."""
+    import time, urllib.request
+    req = urllib.request.Request((relay or common.relay_base()) + "/v1/chat/completions",
+                                 data=json.dumps(bench_payload(key)).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": BENCH_UA})
+    t_first, out, timings = None, 0, None
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        for line in r:
+            if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
+                continue
+            try:
+                d = json.loads(line[5:])
+            except ValueError:
+                continue
+            if "error" in d:
+                raise RuntimeError(str(d["error"])[:300])
+            if t_first is None and any((c.get("delta") or {}).get("content") or (c.get("delta") or {}).get("reasoning_content")
+                                       for c in d.get("choices") or []):
+                t_first = time.time()
+            out = (d.get("usage") or {}).get("completion_tokens") or out
+            timings = d.get("timings") or timings
+    if timings:
+        return {"tps": round(timings.get("predicted_per_second", 0), 1),
+                "prefill": round(timings.get("prompt_per_second", 0)), "out": timings.get("predicted_n")}
+    took = time.time() - t_first if t_first else 0
+    return {"tps": round((out - 1) / took, 1) if out > 1 and took > 0 else None, "prefill": None, "out": out}
+
+
+def bench_result(key, since, log_path=None):
+    """The newest `cllm bench` row for `key` logged at or after `since` (unix time), or None."""
+    path = log_path or (common.LOG_DIR / "requests.jsonl")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("ts", 0) < since:
+            return None
+        if r.get("client") == "cllm bench" and r.get("model") == key:
+            return r
+    return None

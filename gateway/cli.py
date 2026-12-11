@@ -25,8 +25,8 @@ def cmd_speed(args):
     cfg = common.load_config()
     models = common.load_models()
     key = args.key or cfg["default_model"]
-    if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) != "llama.cpp":
-        print(f"error: '{key}' is not a llama.cpp chat model in models.yaml"); sys.exit(1)
+    if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) not in ("llama.cpp", "vllm"):
+        print(f"error: '{key}' is not a llama.cpp or vLLM chat model in models.yaml"); sys.exit(1)
     rows = speed.table(key, models, speed.measured(cfg=cfg))
     current = common.hardware(cfg, models[key])[0]
     print(f"{key}  (~{models[key].get('vram_gb', '?')} GB)")
@@ -58,8 +58,52 @@ def cmd_model(args):
     print(f"default_model -> {args.key}")
     print("Run `cllm rotate` to serve it (brings up a fresh backend, then swaps).")
 
+def cmd_bench(args):
+    """Measure a chat model's speed on a real GPU. Both forms queue the bench; the relay runs it once the model is up
+    and idle, so it always lands on that model (a plain request for a model that is not up would be served by
+    whatever chat model is). Without --next this also starts the model if needed and waits for the result.
+    Results go to the request log, where `cllm speed` reads them as measured."""
+    from . import speed
+    models = common.load_models()
+    if not args.key:
+        st = common.read_state()
+        print("queued benches: " + (", ".join(st.get("bench_queue") or []) or "none"))
+        for k, err in (st.get("bench_errors") or {}).items():
+            print(f"last failure for {k}: {err}")
+        return
+    if args.key not in models or media.kind(models[args.key]) != "chat":
+        print(f"error: '{args.key}' is not a chat model in models.yaml"); sys.exit(1)
+    since = time.time()
+    with common.mutate_state() as st:
+        st["bench_queue"] = [k for k in st.get("bench_queue") or [] if k != args.key] + [args.key]
+        (st.get("bench_errors") or {}).pop(args.key, None)
+        serving = {b.get("model_key") for b in st.get("backends", [])} | {p.get("model_key") for p in (st.get("pending") or {}).values()}
+    if args.next:
+        print(f"queued: '{args.key}' is benched the next time it is up and idle (`cllm bench` lists the queue)")
+        return
+    if not common.relay_up():
+        print("error: the relay runs the bench; start it with `cllm serve` (or the cllm service)"); sys.exit(1)
+    if args.key not in serving:
+        print(f"starting a GPU for '{args.key}' (several minutes)...")
+        orch.launch(model_key=args.key, wait=False)
+    print(f"benching '{args.key}': one request, {speed.BENCH_OUT} tokens out, once it is up and idle...")
+    deadline = since + 3600
+    while time.time() < deadline:
+        time.sleep(10)
+        row = speed.bench_result(args.key, since)
+        if row:
+            pre = f", prefill {row['prompt_tps']} tok/s" if row.get("prompt_tps") else ""
+            print(f"{args.key} on {row.get('gpu', '?')}: {row.get('gen_tps')} tok/s decode{pre}. "
+                  f"`cllm speed {args.key}` now counts it as measured.")
+            return
+        err = (common.read_state().get("bench_errors") or {}).get(args.key)
+        if err:
+            print(f"error: bench failed: {err}"); sys.exit(1)
+    print("error: no result within an hour; the bench stays queued (`cllm bench` lists it)"); sys.exit(1)
+
 def cmd_add(args):
-    """Add any HuggingFace model: a GGUF repo (llama.cpp chat) or a diffusers repo (image/video)."""
+    """Add any HuggingFace model: a GGUF repo (llama.cpp chat), a transformers repo with --engine vllm, or a
+    diffusers repo (image/video)."""
     from . import inspect_model as im
     try:
         cfg = common.load_config()
@@ -68,7 +112,8 @@ def cmd_add(args):
     try:
         res = im.inspect_source(args.source, file=args.file, ctx=args.ctx, name=args.name,
                                 token=cfg.get("hf_token") or None, taken=set(common.load_models()),
-                                hw=common.hardware(cfg) if cfg else common.KAGGLE_HW)
+                                hw=common.hardware(cfg) if cfg else common.KAGGLE_HW,
+                                engine=args.engine if args.engine == "vllm" else None)
     except im.InspectError as e:
         print("error:", e); sys.exit(1)
     print("\n".join(im.summary(res)))
@@ -745,6 +790,10 @@ def main(argv=None):
     s.add_argument("--undo", action="store_true", help="restore the tool's config from cllm's backup")
     s.set_defaults(fn=cmd_connect)
 
+    s = sub.add_parser("bench", help="measure a model's tok/s on a real GPU (now, or queued for its next launch)")
+    s.add_argument("key", nargs="?", help="model key (no key: list the queue)")
+    s.add_argument("--next", action="store_true", help="queue it: bench when the model is next up and idle")
+    s.set_defaults(fn=cmd_bench)
     s = sub.add_parser("add", help="add a model from HuggingFace (GGUF chat model, or diffusers image/video model)")
     s.add_argument("source", help="repo id (org/name) or a huggingface.co URL; org/name:Q5_K_M picks a quant")
     s.add_argument("--name", help="key in models.yaml (default: derived from the repo name)")
@@ -753,6 +802,8 @@ def main(argv=None):
     s.add_argument("--default", action="store_true", help="make it the default model (chat models only)")
     s.add_argument("--dry-run", action="store_true", help="inspect and print the entry, do not write models.yaml")
     s.add_argument("--force", action="store_true", help="add even if it does not look like it fits the selected GPU")
+    s.add_argument("--engine", choices=["llama.cpp", "vllm"],
+                   help="text engine: llama.cpp (default, GGUF repos) or vllm (transformers/AWQ/GPTQ repos, opt-in)")
     s.set_defaults(fn=cmd_add)
 
     s = sub.add_parser("up", help="launch a backend on the next account")

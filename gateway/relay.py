@@ -139,6 +139,8 @@ def _client_kind(request):
         return "Codex"
     if "cursor" in ua:
         return "Cursor"
+    if "cllm-bench" in ua:
+        return "cllm bench"
     return "API"
 
 def affinity_key(payload):
@@ -596,6 +598,10 @@ class _Meter:
                  ttft_s=round(self.ttft, 2) if self.ttft is not None else None)
         if "prompt" in r and "new_in" not in r:
             r["new_in"] = r["prompt"] - r.get("cached_in", 0)
+        # Engines without llama.cpp's `timings` (vLLM) still get a decode speed, from the time after the first token,
+        # so `cllm speed` can use their requests. It includes tunnel jitter, so it reads a little low.
+        if "gen_tps" not in r and (r.get("out") or 0) > 1 and self.ttft is not None and r["total_s"] - self.ttft > 0.5:
+            r["gen_tps"] = round((r["out"] - 1) / (r["total_s"] - self.ttft), 1)
         try:
             with open(REQ_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps(r) + "\n")
@@ -1915,12 +1921,36 @@ async def _handoff_loop():
             pass
         await asyncio.sleep(10)
 
+async def _bench_loop():
+    """Runs a bench queued with `cllm bench <model> --next` once that model is up on an idle backend, then drops it
+    from the queue. The bench is an ordinary request to this relay (gateway/speed.py), so it lands on that backend."""
+    from . import speed
+    while True:
+        await asyncio.sleep(20)
+        try:
+            queue = state().get("bench_queue") or []
+            idle = {mk for label, _u, _k, mk in _pool() if not ROUTER.inflight.get(label)}
+            for key in [k for k in queue if k in idle]:
+                with common.mutate_state() as st:
+                    st["bench_queue"] = [k for k in st.get("bench_queue") or [] if k != key]
+                try:
+                    res = await asyncio.to_thread(speed.run_bench, key, common.relay_base(cfg()))
+                    print(f"bench {key}: {res}", flush=True)
+                except Exception as e:
+                    # not re-queued (a model that always fails would bench forever); `cllm bench` shows the error
+                    with common.mutate_state() as st:
+                        st.setdefault("bench_errors", {})[key] = str(e)[:300]
+                    print(f"bench {key} failed: {e!r}", flush=True)
+        except Exception as e:
+            print("bench loop error:", repr(e), flush=True)
+
 @app.on_event("startup")
 async def _start_handoff():
     _load_sessions()
     asyncio.ensure_future(_rotate_loop())
     asyncio.ensure_future(_handoff_loop())
     asyncio.ensure_future(_kv_poll_loop())
+    asyncio.ensure_future(_bench_loop())
 
 @app.on_event("shutdown")
 async def _persist_on_shutdown():

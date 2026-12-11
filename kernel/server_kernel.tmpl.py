@@ -20,7 +20,7 @@ CFG = json.loads(r'''__CLLM_CONFIG_JSON__''')
 #           ntfy_topic, session_seconds, llamacpp_ref (git ref), port, extra_server_args(list)
 
 MODEL_ID = CFG["model_hf"] + (":" + CFG["model_quant"] if CFG.get("model_quant") else "")
-RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" (text models) | "diffusers" (image/video)
+RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" | "vllm" (text models) | "diffusers" (image/video)
 PORT = CFG.get("port", 8000)          # what the tunnel exposes (keep-alive proxy)
 LLAMA_PORT = PORT + 1                  # the model server itself (llama-server or diffusers), local only
 T0 = time.time()
@@ -4592,6 +4592,60 @@ def start_llama(server_bin):
         log("warm-up failed (continuing):", e)
     return srv
 
+def _gpu_caps():
+    """Compute capability of each GPU, e.g. [7.5, 7.5] on Kaggle's two T4s. Empty when nvidia-smi fails."""
+    try:
+        out = subprocess.check_output(["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"],
+                                      text=True, timeout=20)
+        return [float(x) for x in out.split()]
+    except Exception:
+        return []
+
+
+def start_vllm():
+    """vLLM's OpenAI server on LLAMA_PORT for a text model in safetensors, AWQ or GPTQ form (`runtime: vllm`).
+    The kernel image has no vLLM, so every boot installs it (it brings its own torch: 2-4 minutes). One
+    server spans every GPU (tensor parallel), and Turing cards (T4, compute 7.5) get fp16: they have no bf16.
+    llama.cpp stays the main engine; this one has no /slots, so the relay's per-slot context checks skip it."""
+    if CFG.get("hf_token"):
+        os.environ["HF_TOKEN"] = CFG["hf_token"]
+    ntfy("downloading", note="vllm: installing vLLM (every boot: the notebook image has none, 2-4 min)")
+    try:
+        sh([sys.executable, "-m", "pip", "install", "-q", "--no-input", CFG.get("vllm_pip") or "vllm"],
+           stdout=subprocess.DEVNULL)
+    except Exception as e:
+        ntfy("error", stage="pip_install", tail=str(e)[-1500:])
+        raise
+    caps = _gpu_caps()
+    # Clients send the cllm key or a `claude-*` name as `model`, never the HF repo id vLLM serves under: skip vLLM's
+    # name check rather than list every name a client might use.
+    os.environ["VLLM_SKIP_MODEL_NAME_VALIDATION"] = "1"
+    # `vllm serve` (its console script, called through this Python so PATH does not matter) mounts the OpenAI routes
+    # and the Anthropic /v1/messages route the relay forwards Claude Code to.
+    args = [sys.executable, "-c", "import sys; from vllm.entrypoints.cli.main import main; sys.argv[0] = 'vllm'; main()",
+            "serve", CFG["model_hf"], "--served-model-name", MODEL_ID,
+            "--host", "127.0.0.1", "--port", str(LLAMA_PORT), "--api-key", CFG["api_key"],
+            "--max-model-len", str(CFG.get("model_ctx", 32768)),
+            "--tensor-parallel-size", str(max(1, len(caps))),
+            "--gpu-memory-utilization", "0.90",
+            "--enable-prefix-caching",          # follow-up turns reuse the cached prompt, like llama.cpp's --cache-reuse
+            "--enable-force-include-usage"]     # token counts on every stream: the relay times decode speed from them
+    if caps and min(caps) < 8.0:
+        args += ["--dtype", "half"]
+    args += list(CFG.get("model_args", []))
+    # Coding tools always send tools, and vLLM refuses tool_choice "auto" without a parser. The parser is per
+    # family, so it comes from the entry's args (cllm add writes it).
+    if "--tool-call-parser" in args:
+        args.append("--enable-auto-tool-choice")
+    log("launching vllm:", " ".join(args))
+    ntfy("downloading", note="vllm fetching model (first run only)")
+    srv = _spawn_llama(args)                    # same log file, so "died" and "error" notes carry vLLM's tail
+    if not wait_health(LLAMA_PORT, timeout=1800, proc=srv):
+        ntfy("error", stage="server_health", tail=_server_tail(lines=80)[-1500:])
+        log("vllm did not become healthy; aborting"); srv.kill(); sys.exit(1)
+    return srv
+
+
 def main():
     log("cllm kernel start. model:", *filter(None, [CFG["model_hf"], CFG.get("model_quant"),
                                                   f"[{RUNTIME}]" if RUNTIME != "llama.cpp" else None]))
@@ -4627,7 +4681,7 @@ def main():
         log("build_only done; exiting for output snapshot")
         return
 
-    server_bin = None if RUNTIME in ("diffusers", "swarm", "fastvideo", "comfyui") else get_server_binary()
+    server_bin = None if RUNTIME in ("diffusers", "swarm", "fastvideo", "comfyui", "vllm") else get_server_binary()
     cf = get_cloudflared()
 
     if RUNTIME == "diffusers":
@@ -4638,6 +4692,8 @@ def main():
         srv = start_comfyui()
     elif RUNTIME == "swarm":
         srv = start_swarm(server_bin)
+    elif RUNTIME == "vllm":
+        srv = start_vllm()
     else:
         srv = start_llama(server_bin)
 

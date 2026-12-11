@@ -288,7 +288,22 @@ def test_unsupported_repo_explains_what_cllm_runs(hf):
         im.inspect_source("Qwen/Qwen3-0.6B")
     m = str(e.value)
     assert "neither a GGUF repo nor a diffusers pipeline" in m and "GGUF" in m and "model_index.json" in m
-    assert "Qwen/Qwen3-0.6B-GGUF" in m and "other/Thing" not in m
+    assert "Qwen/Qwen3-0.6B-GGUF" in m and "other/Thing" not in m and "--engine vllm" in m
+
+
+def test_vllm_engine_serves_a_transformers_repo(hf):
+    repo(hf, "Qwen/Qwen3-8B-AWQ", [("config.json", 0), ("model-1.safetensors", 4.0), ("model-2.safetensors", 1.5)])
+    hf.add("/Qwen/Qwen3-8B-AWQ/resolve/main/config.json",
+           {"model_type": "qwen3", "max_position_embeddings": 40960, "quantization_config": {"quant_method": "awq"}})
+    res = im.inspect_source("Qwen/Qwen3-8B-AWQ", engine="vllm", hw=("L4", 22.5, 1))
+    assert res["fits"] and res["entry"]["runtime"] == "vllm" and res["entry"]["ctx"] == 32768
+    # coding tools always send tools: without a parser vLLM refuses them
+    assert res["entry"]["args"] == ["--tool-call-parser", "hermes", "--reasoning-parser", "qwen3"]
+    assert im.vllm_parser_args("qwen3_moe", "x/Qwen3-Coder-30B") == ["--tool-call-parser", "qwen3_coder", "--reasoning-parser", "qwen3"]
+    assert im.vllm_parser_args("unknownarch", "x/y") == []
+    assert res["weights_gb"] == 5.5 and res["quant"] == "awq" and not media.problems(res["entry"])
+    big = im.inspect_source("Qwen/Qwen3-8B-AWQ", engine="vllm", hw=("T4", 15, 1), ctx=8192)
+    assert big["entry"]["ctx"] == 8192 and any("fp16" in w for w in big["warnings"])
 
 
 def test_missing_repo_and_gated(hf):

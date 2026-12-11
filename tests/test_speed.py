@@ -70,3 +70,65 @@ def test_class_factor_needs_two_models():
     assert speed.class_k({"a": MOE}, one)["moe"] == speed.CLASS_K["moe"]
     two = {**one, ("b", "L4"): {"tps": 10, "n": 5}}
     assert speed.class_k({"a": MOE, "b": other}, two)["moe"] != speed.CLASS_K["moe"]
+
+
+def _sse_relay(chunks):
+    """A local HTTP server that answers any POST with these SSE data chunks; -> (base url, received bodies)."""
+    import http.server, threading
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append((self.headers.get("User-Agent"), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+            for c in chunks:
+                self.wfile.write(b"data: " + json.dumps(c).encode() + b"\n\n")
+            self.wfile.write(b"data: [DONE]\n\n")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_address[1]}", got
+
+
+def test_bench_reads_llama_cpp_timings():
+    url, got = _sse_relay([{"choices": [{"delta": {"content": "Light"}}]},
+                           {"choices": [{"delta": {}, "finish_reason": "length"}],
+                            "timings": {"predicted_per_second": 37.94, "prompt_per_second": 1931.2, "predicted_n": 256}}])
+    assert speed.run_bench("m", url) == {"tps": 37.9, "prefill": 1931, "out": 256}
+    ua, body = got[0]
+    assert ua == speed.BENCH_UA and body["model"] == "m" and body["max_tokens"] == speed.BENCH_OUT and body["ignore_eos"]
+    assert body == speed.bench_payload("m")                      # fixed prompt: runs are comparable
+
+
+def test_bench_times_engines_without_timings():
+    url, _ = _sse_relay([{"choices": [{"delta": {"content": "x"}}]}, {"choices": [], "usage": {"completion_tokens": 256}}])
+    res = speed.run_bench("m", url)
+    assert res["out"] == 256 and res["tps"] and res["prefill"] is None
+
+
+def test_bench_next_queues_once(capsys, tmp_path, monkeypatch):
+    from gateway import cli
+    import argparse
+    monkeypatch.setattr(common, "MODELS_FILE", tmp_path / "models.yaml")   # the session root's models.yaml is shared
+    common.MODELS_FILE.write_text("models:\n  m:\n    hf: x/m-GGUF\n    quant: Q4_K_M\n", encoding="utf-8")
+    try:
+        for _ in range(2):
+            cli.cmd_bench(argparse.Namespace(key="m", next=True))
+        assert common.read_state()["bench_queue"] == ["m"]
+        cli.cmd_bench(argparse.Namespace(key=None, next=False))
+        assert "queued benches: m" in capsys.readouterr().out
+    finally:
+        with common.mutate_state() as st:
+            st.pop("bench_queue", None)
+
+
+def test_bench_result_finds_the_newest_bench_row_since(tmp_path):
+    log = _log(tmp_path, [
+        {"ts": 100, "model": "m", "client": "cllm bench", "gen_tps": 30},
+        {"ts": 200, "model": "m", "client": "API", "gen_tps": 99},
+        {"ts": 210, "model": "m", "client": "cllm bench", "gen_tps": 38},
+    ])
+    assert speed.bench_result("m", 150, log)["gen_tps"] == 38
+    assert speed.bench_result("m", 300, log) is None and speed.bench_result("other", 0, log) is None
