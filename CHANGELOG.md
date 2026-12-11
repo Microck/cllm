@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 (2026-12-11)
+
+- `cllm speed` uses a measured L4 efficiency (0.70 of its memory bandwidth, from LocalScore's L4 runs) instead of the
+  T4's 0.55. Speeds scaled from an L4 measurement were 25% too high: Qwen4 on Kaggle 2xT4 now estimates 28.9 tok/s
+  against 26.6 measured (was 36.8).
+
 ## 0.4.5 (2026-12-11)
 
 - `cllm speed [model]` shows the expected decode tok/s of a model on every GPU cllm can launch (T4, L4, A100, H100,

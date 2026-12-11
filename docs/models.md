@@ -32,21 +32,23 @@ Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm a
 ```
 qwen4-35b-a3b-cyber  (~18 GB)
   GPU     VRAM   tok/s  prefill  source
-  H100      80   246.2        -  scaled from L4
-  A100      40   135.7        -  scaled from L4
+  H100      80   193.5        -  scaled from L4
+  A100      40   106.6        -  scaled from L4
   L4      22.5    37.9     1930  measured, 27 requests  <- this model's GPU
-  2xT4      30    36.8        -  scaled from L4
+  2xT4      30    28.9        -  scaled from L4
 ```
 
 - **measured:** the median speed of your own requests on that GPU. Every request in `logs/requests.jsonl` records
   its GPU.
 - **scaled:** the same weights measured on another GPU, adjusted for the two GPUs' memory bandwidth.
 - **estimate:** nothing measured yet. Decode reads every active weight once per token, so the estimate is the GPU's
-  memory bandwidth divided by the active weight size, times an efficiency taken from the llama.cpp CUDA scoreboard.
+  memory bandwidth divided by the active weight size, times an efficiency per GPU taken from the llama.cpp CUDA
+  scoreboard and LocalScore (localscore.ai).
   The model name gives the active size (`35B-A3B` is 3B active). For a name that does not, set `active_b:` on the
   entry (gpt-oss-20b: `active_b: 3.6`).
 
-Estimates land within about 30% of the speeds measured on 2×T4 and L4. Use them to rank GPUs, not as a promise.
+Estimates land within about 25% of the speeds measured on 2×T4 and L4 (Qwen4 on Kaggle: 28.9 estimated, 26.6
+measured). Use them to rank GPUs, not as a promise.
 
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all
