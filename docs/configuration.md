@@ -64,6 +64,7 @@ time (a lock in `state/`), so mixing them is safe but pointless: don't run two r
 | `gateway/admin_api.py`, `gateway/metrics.py`, `gateway/accounts.py`, `gateway/yamledit.py` | panel API, usage rollup + log rotation, account add/remove, comment-preserving YAML edits |
 | `gateway/supervisor.py` | health, failover, rotation, keep-alive |
 | `gateway/orchestrator.py` | render + push kernels, promote ready backends, stop |
+| `gateway/speed.py` | `cllm speed`: expected tok/s per GPU from measured requests and the bandwidth roofline |
 | `gateway/inspect_model.py`, `gateway/admin_models.py` | `cllm add`: inspect a HF repo, write the `models.yaml` entry; panel API |
 | `gateway/media.py` | runtimes/kinds, image/video routing helpers |
 | `gateway/common.py` | config, model registry, locked state file |

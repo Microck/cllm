@@ -374,6 +374,7 @@ models:
     quant: MXFP4_MOE
     file: huihui-ai_Huihui-gpt-oss-20b-BF16-abliterated-MXFP4_MOE.gguf
     vram_gb: 16
+    active_b: 3.6                           # MoE: 3.6B of 21B read per token (cllm speed)
     ctx: 131072                             # sliding-window half the layers -> small KV
     args: ["--temp", "1.0", "--top-p", "1.0", "--cache-type-k", "f16", "--cache-type-v", "f16",
            "-b", "2048", "-ub", "1024"]

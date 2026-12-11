@@ -19,6 +19,30 @@ def cmd_models(args):
               + (f"  ctx {m.get('ctx','?')}" if kind == "chat" else ""))
         print(f"    {m.get('desc','')}")
 
+def cmd_speed(args):
+    """Expected decode speed of a chat model on every GPU cllm can launch, measured where possible (gateway/speed.py)."""
+    from . import speed
+    cfg = common.load_config()
+    models = common.load_models()
+    key = args.key or cfg["default_model"]
+    if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) != "llama.cpp":
+        print(f"error: '{key}' is not a llama.cpp chat model in models.yaml"); sys.exit(1)
+    rows = speed.table(key, models, speed.measured(cfg=cfg))
+    current = common.hardware(cfg)[0] if not models[key].get("provider") else (
+        common.KAGGLE_HW[0] if models[key]["provider"] == "kaggle" else common.colab_gpu(cfg))
+    print(f"{key}  (~{models[key].get('vram_gb', '?')} GB)")
+    print(f"  {'GPU':6s} {'VRAM':>5s}  {'tok/s':>6s}  {'prefill':>7s}  source")
+    for r in rows:
+        tps = f"{r['tps']:6.1f}" if r["tps"] else "     ?"
+        pre = f"{r['prefill']:7d}" if r["prefill"] else "      -"
+        note = r["source"] + ("" if r["fits"] else ", does not fit") + ("  <- this model's GPU" if r["gpu"] == current else "")
+        print(f"  {r['gpu']:6s} {r['vram']:5g}  {tps}  {pre}  {note}")
+    best = next((r for r in rows if r["fits"] and r["tps"]), None)
+    if best and best["gpu"] != current and models[key].get("provider") != "kaggle":
+        print(f"fastest GPU that fits: {best['gpu']}. Colab GPUs differ in compute units per hour; "
+              f"set `gpu:` on the Colab account to switch.")
+
+
 def cmd_model(args):
     if not args.key:
         print("default_model:", common.load_config()["default_model"]); return
@@ -772,7 +796,7 @@ def cmd_mcp(args):
 
 # Commands that only read. Inside a cllm Agents session (CLLM_AGENT_SESSION set) the Access page decides how far
 # `cllm` reaches: off refuses everything, read allows these, full allows all. Every command is logged on the session.
-READ_ONLY = {"status", "kstatus", "models", "sessions", "doctor", "test", "litellm-config"}
+READ_ONLY = {"status", "kstatus", "models", "speed", "sessions", "doctor", "test", "litellm-config"}
 
 
 def _is_read_only(args):
@@ -899,6 +923,10 @@ def main(argv=None):
     s = sub.add_parser("litellm-config", help="(optional LiteLLM) regenerate litellm/config.yaml from models.yaml")
     s.set_defaults(fn=cmd_litellm_config)
     s = sub.add_parser("models", help="list the model registry"); s.set_defaults(fn=cmd_models)
+
+    s = sub.add_parser("speed", help="expected tok/s of a model on each GPU (measured where possible, no launch)")
+    s.add_argument("key", nargs="?", help="model key (default: default_model)")
+    s.set_defaults(fn=cmd_speed)
 
     s = sub.add_parser("model", help="show/set default model"); s.add_argument("key", nargs="?")
     s.set_defaults(fn=cmd_model)

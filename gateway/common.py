@@ -258,6 +258,10 @@ def model_runtime(model, cfg=None):
 COLAB_GPUS = {"T4": 15, "L4": 22.5, "A100": 40, "H100": 80, "G4": 96}
 DEFAULT_COLAB_GPU = "L4"
 KAGGLE_HW = ("2xT4", 30, 2)
+# Memory bandwidth (GB/s, NVIDIA datasheets) per GPU label above. Decode speed is bound by it: every new token
+# reads all active weights once (gateway/speed.py). 2xT4 splits layers across the cards, which run one after the
+# other, so it reads at one T4's rate.
+GPU_BANDWIDTH_GBS = {"T4": 320, "L4": 300, "A100": 1555, "H100": 3350, "G4": 1597, "2xT4": 320}
 
 
 def colab_gpu(cfg=None):
@@ -265,6 +269,14 @@ def colab_gpu(cfg=None):
     cfg = cfg if cfg is not None else load_config()
     acct = next((a for a in cfg.get("accounts") or [] if account_provider(a.get("name"), cfg) == "colab"), {})
     return acct.get("gpu") or DEFAULT_COLAB_GPU
+
+
+def account_gpu(account, cfg=None):
+    """GPU label (a COLAB_GPUS key or "2xT4") an account's backends run on. Recorded on every request so measured
+    speeds can be grouped by hardware."""
+    if account_provider(account, cfg) == "kaggle":
+        return KAGGLE_HW[0]
+    return account_config(account, cfg).get("gpu") or DEFAULT_COLAB_GPU
 
 
 def hardware(cfg=None):

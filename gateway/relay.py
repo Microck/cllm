@@ -757,6 +757,8 @@ class _Meter:
                     "n_tools": len((payload or {}).get("tools") or []) if isinstance(payload, dict) else 0}
         if client:
             self.rec["client"] = client
+        if label.startswith("kaggle:"):         # backend labels are kaggle:<account> for both providers
+            self.rec["gpu"] = common.account_gpu(label.split(":", 1)[1], cfg())
 
     def feed(self, chunk):
         self.buf += chunk

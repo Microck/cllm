@@ -26,6 +26,28 @@ Which one?
 
 Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm add <repo>`. On Kaggle, keep weights + KV under ~28 GB. On Colab the selected GPU sets the limit. Image and video models: see *Any model* below.
 
+## How fast will a model run on each GPU?
+`cllm speed [model]` prints the expected decode tok/s on every GPU cllm can launch, without launching anything:
+
+```
+qwen4-35b-a3b-cyber  (~18 GB)
+  GPU     VRAM   tok/s  prefill  source
+  H100      80   246.2        -  scaled from L4
+  A100      40   135.7        -  scaled from L4
+  L4      22.5    37.9     1930  measured, 27 requests  <- this model's GPU
+  2xT4      30    36.8        -  scaled from L4
+```
+
+- **measured:** the median speed of your own requests on that GPU. Every request in `logs/requests.jsonl` records
+  its GPU.
+- **scaled:** the same weights measured on another GPU, adjusted for the two GPUs' memory bandwidth.
+- **estimate:** nothing measured yet. Decode reads every active weight once per token, so the estimate is the GPU's
+  memory bandwidth divided by the active weight size, times an efficiency taken from the llama.cpp CUDA scoreboard.
+  The model name gives the active size (`35B-A3B` is 3B active). For a name that does not, set `active_b:` on the
+  entry (gpt-oss-20b: `active_b: 3.6`).
+
+Estimates land within about 30% of the speeds measured on 2×T4 and L4. Use them to rank GPUs, not as a promise.
+
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all
 the abliterated chat models above) or `runtime: diffusers` for image and video pipelines;

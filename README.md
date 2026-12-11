@@ -71,6 +71,7 @@ anything else that speaks the OpenAI API can use base URL `http://127.0.0.1:8080
 
 ```bash
 cllm models                                  # what's installed
+cllm speed qwen4-35b-a3b-cyber               # expected tok/s on each GPU, no launch
 cllm add org/Some-Model-GGUF:Q4_K_M --default
 cllm add org/Some-Model-GGUF --dry-run       # show the pick without saving it
 ```

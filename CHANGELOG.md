@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.5 (2026-12-11)
+
+- `cllm speed [model]` shows the expected decode tok/s of a model on every GPU cllm can launch (T4, L4, A100, H100,
+  G4, Kaggle 2xT4) without launching it. It uses your own measured requests first, then the same weights measured
+  on another GPU, then a memory-bandwidth estimate, and marks the GPUs the model does not fit.
+- Each request in `logs/requests.jsonl` now records the GPU that served it (`gpu`).
+- A models.yaml entry can set `active_b:` (billions of parameters read per token) for MoE models whose name does
+  not say it; gpt-oss-20b sets 3.6.
+
 ## 0.4.4 (2026-12-10)
 
 - A Kaggle kernel's title now defaults to its slug. Kaggle names a pushed kernel from the title, so a `kernel_slug`
