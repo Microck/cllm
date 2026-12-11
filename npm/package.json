@@ -1,6 +1,6 @@
 {
   "name": "@microck/cllm",
-  "version": "0.4.7",
+  "version": "0.5.0",
   "description": "Open-weight models on a Colab or Kaggle GPU, served as a local OpenAI-compatible endpoint",
   "license": "MIT",
   "repository": {
@@ -32,6 +32,6 @@
     "node": ">=18"
   },
   "cllm": {
-    "ref": "c681b4be3874da203e612202984d30849516336a"
+    "ref": "43f41ae4346d42e7edbc344a0476ed740a3d9947"
   }
 }
