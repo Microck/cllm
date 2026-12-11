@@ -91,6 +91,8 @@ def cmd_bench(args):
     while time.time() < deadline:
         time.sleep(10)
         row = speed.bench_result(args.key, since)
+        if row and row.get("status") != 200:
+            print(f"error: the bench request failed with HTTP {row.get('status')} (see logs/requests.jsonl)"); sys.exit(1)
         if row:
             pre = f", prefill {row['prompt_tps']} tok/s" if row.get("prompt_tps") else ""
             print(f"{args.key} on {row.get('gpu', '?')}: {row.get('gen_tps')} tok/s decode{pre}. "

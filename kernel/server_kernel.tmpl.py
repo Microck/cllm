@@ -438,6 +438,22 @@ def _json_error(status, raw):
         msg = raw.decode("utf-8", "replace")[:500] if isinstance(raw, bytes) else str(raw)[:500]
     return json.dumps({"error": {"message": msg or f"backend error {status}", "code": status}}).encode()
 
+CUSTOM_MODEL = {"id": None}      # the one model id a custom engine serves (from its /v1/models)
+
+
+def _served_name(body):
+    """A request body naming the model the custom engine serves. Clients send the cllm key or a `claude-*` name, and
+    engines such as vLLM answer 404 for a name they do not serve; llama-server and built-in vLLM ignore the name."""
+    try:
+        req = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(req, dict) or "model" not in req:
+        return body
+    req["model"] = CUSTOM_MODEL["id"]
+    return json.dumps(req).encode()
+
+
 def _key_ok(headers):
     """The cllm key as a Bearer token or x-api-key (the relay sends both)."""
     key = CFG["api_key"]
@@ -467,6 +483,8 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
         _pstat(requests=1, inflight=1)
         n = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(n) if n else None
+        if RUNTIME == "custom" and body and CUSTOM_MODEL["id"]:
+            body = _served_name(body)
         hdrs = {k: v for k, v in self.headers.items() if k.lower() not in SKIP}
         conn = http.client.HTTPConnection("127.0.0.1", self.upstream_port, timeout=None)
         box, ready = {}, threading.Event()
@@ -4691,6 +4709,14 @@ def start_custom():
     if not wait_health(LLAMA_PORT, timeout=int(CFG.get("custom_timeout") or 1800), proc=srv):
         ntfy("error", stage="server_health", tail=_server_tail(lines=80)[-1500:])
         log("custom engine did not answer /health or /v1/models; aborting"); srv.kill(); sys.exit(1)
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{LLAMA_PORT}/v1/models",
+                                     headers={"Authorization": f"Bearer {CFG['api_key']}"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            CUSTOM_MODEL["id"] = json.loads(r.read())["data"][0]["id"]
+        log("custom engine serves", CUSTOM_MODEL["id"])
+    except Exception as e:      # no /v1/models: requests keep the name the client sent
+        log("custom engine: no model id from /v1/models:", e)
     return srv
 
 
