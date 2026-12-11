@@ -20,7 +20,7 @@ CFG = json.loads(r'''__CLLM_CONFIG_JSON__''')
 #           ntfy_topic, session_seconds, llamacpp_ref (git ref), port, extra_server_args(list)
 
 MODEL_ID = CFG["model_hf"] + (":" + CFG["model_quant"] if CFG.get("model_quant") else "")
-RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" | "vllm" (text models) | "diffusers" (image/video)
+RUNTIME = CFG.get("runtime") or "llama.cpp"      # "llama.cpp" | "vllm" | "custom" (text models) | "diffusers" (image/video)
 PORT = CFG.get("port", 8000)          # what the tunnel exposes (keep-alive proxy)
 LLAMA_PORT = PORT + 1                  # the model server itself (llama-server or diffusers), local only
 T0 = time.time()
@@ -438,6 +438,12 @@ def _json_error(status, raw):
         msg = raw.decode("utf-8", "replace")[:500] if isinstance(raw, bytes) else str(raw)[:500]
     return json.dumps({"error": {"message": msg or f"backend error {status}", "code": status}}).encode()
 
+def _key_ok(headers):
+    """The cllm key as a Bearer token or x-api-key (the relay sends both)."""
+    key = CFG["api_key"]
+    auth = headers.get("Authorization") or ""
+    return _hm.compare_digest(auth, f"Bearer {key}") or _hm.compare_digest(headers.get("x-api-key") or "", key)
+
 class KeepAliveProxy(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     upstream_port = None
@@ -452,6 +458,12 @@ class KeepAliveProxy(BaseHTTPRequestHandler):
     def _handle(self):
         if self.path.startswith("/__cllm/"):
             return _serve_local(self)             # diagnostics served by the proxy itself
+        if RUNTIME == "custom" and self.path != "/health" and not _key_ok(self.headers):
+            # llama-server and vLLM check the key themselves; a user's engine may not, and the tunnel is public
+            msg = b'{"error": {"message": "invalid api key", "code": 401}}'
+            self.send_response(401); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(msg))); self.end_headers(); self.wfile.write(msg)
+            return
         _pstat(requests=1, inflight=1)
         n = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(n) if n else None
@@ -4252,6 +4264,15 @@ def wait_health(port, timeout, proc=None):
                     return True
         except Exception:
             pass
+        if RUNTIME == "custom":          # a user's engine may have no /health: any OpenAI server has /v1/models
+            try:
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/models",
+                                             headers={"Authorization": f"Bearer {CFG['api_key']}"})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    if r.status == 200:
+                        return True
+            except Exception:
+                pass
         time.sleep(3)
     return False
 
@@ -4646,6 +4667,33 @@ def start_vllm():
     return srv
 
 
+def start_custom():
+    """A user's own engine (`runtime: custom`): the entry's `setup` and `start` shell commands, run in WORK/engine.
+    cllm needs only an OpenAI-compatible server on $CLLM_PORT (127.0.0.1); the kernel's proxy checks the cllm key in
+    front of it. Experimental by design: no fit check, no speed estimate, no tuning. The commands get CLLM_PORT,
+    CLLM_API_KEY, CLLM_MODEL_HF, CLLM_CTX, CLLM_GPUS and HF_TOKEN (when set) in their environment."""
+    env = dict(os.environ, CLLM_PORT=str(LLAMA_PORT), CLLM_API_KEY=CFG["api_key"], CLLM_MODEL_HF=CFG["model_hf"],
+               CLLM_CTX=str(CFG.get("model_ctx", 32768)), CLLM_GPUS=str(max(1, len(_gpu_caps()))))
+    if CFG.get("hf_token"):
+        env["HF_TOKEN"] = CFG["hf_token"]
+    cwd = WORK + "/engine"
+    os.makedirs(cwd, exist_ok=True)
+    srvlog = open(WORK + "/llama-server.log", "w")     # same log file, so "died" and "error" notes carry its tail
+    if CFG.get("custom_setup"):
+        ntfy("downloading", note="custom engine: running setup")
+        log("custom setup:", CFG["custom_setup"])
+        if subprocess.call(["bash", "-c", CFG["custom_setup"]], cwd=cwd, env=env,
+                           stdout=srvlog, stderr=subprocess.STDOUT):
+            ntfy("error", stage="custom_setup", tail=_server_tail(lines=80)[-1500:])
+            log("custom setup failed; aborting"); sys.exit(1)
+    log("custom start:", CFG["custom_start"])
+    srv = subprocess.Popen(["bash", "-c", CFG["custom_start"]], cwd=cwd, env=env, stdout=srvlog, stderr=subprocess.STDOUT)
+    if not wait_health(LLAMA_PORT, timeout=int(CFG.get("custom_timeout") or 1800), proc=srv):
+        ntfy("error", stage="server_health", tail=_server_tail(lines=80)[-1500:])
+        log("custom engine did not answer /health or /v1/models; aborting"); srv.kill(); sys.exit(1)
+    return srv
+
+
 def main():
     log("cllm kernel start. model:", *filter(None, [CFG["model_hf"], CFG.get("model_quant"),
                                                   f"[{RUNTIME}]" if RUNTIME != "llama.cpp" else None]))
@@ -4681,7 +4729,7 @@ def main():
         log("build_only done; exiting for output snapshot")
         return
 
-    server_bin = None if RUNTIME in ("diffusers", "swarm", "fastvideo", "comfyui", "vllm") else get_server_binary()
+    server_bin = None if RUNTIME in ("diffusers", "swarm", "fastvideo", "comfyui", "vllm", "custom") else get_server_binary()
     cf = get_cloudflared()
 
     if RUNTIME == "diffusers":
@@ -4694,6 +4742,8 @@ def main():
         srv = start_swarm(server_bin)
     elif RUNTIME == "vllm":
         srv = start_vllm()
+    elif RUNTIME == "custom":
+        srv = start_custom()
     else:
         srv = start_llama(server_bin)
 

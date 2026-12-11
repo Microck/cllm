@@ -25,8 +25,8 @@ def cmd_speed(args):
     cfg = common.load_config()
     models = common.load_models()
     key = args.key or cfg["default_model"]
-    if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) not in ("llama.cpp", "vllm"):
-        print(f"error: '{key}' is not a llama.cpp or vLLM chat model in models.yaml"); sys.exit(1)
+    if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) not in ("llama.cpp", "vllm", "custom"):
+        print(f"error: '{key}' is not a chat model in models.yaml"); sys.exit(1)
     rows = speed.table(key, models, speed.measured(cfg=cfg))
     current = common.hardware(cfg, models[key])[0]
     print(f"{key}  (~{models[key].get('vram_gb', '?')} GB)")

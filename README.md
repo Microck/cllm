@@ -83,6 +83,7 @@ cllm models                                  # what's installed
 cllm speed qwen4-35b-a3b-cyber               # expected tok/s on each GPU, no launch
 cllm bench qwen4-35b-a3b-cyber --next        # measure it for real the next time it runs
 cllm add Qwen/Qwen2.5-7B-Instruct-AWQ --engine vllm   # serve a transformers repo with vLLM instead of llama.cpp
+# or any engine: `runtime: custom` with your own setup/start commands (docs/models.md)
 cllm add org/Some-Model-GGUF:Q4_K_M --default
 cllm add org/Some-Model-GGUF --dry-run       # show the pick without saving it
 ```

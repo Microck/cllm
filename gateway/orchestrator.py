@@ -125,7 +125,11 @@ def render_kernel(cfg, account, model, api_key, session_seconds, dataset_sources
         "kind": media.kind(model),
         "model_key": model.get("key"),
         "opts": dict(model.get("opts") or {}, **({"pipeline": model["pipeline"]} if model.get("pipeline") else {})),
-        "hf_token": _ov("hf_token", cfg.get("hf_token", "")) if media.runtime(model) in ("diffusers", "vllm") else "",
+        "hf_token": _ov("hf_token", cfg.get("hf_token", "")) if media.runtime(model) in ("diffusers", "vllm", "custom") else "",
+        # runtime: custom (a user's own engine): shell commands the kernel runs, see start_custom() in the kernel
+        "custom_setup": model.get("setup"),
+        "custom_start": model.get("start"),
+        "custom_timeout": model.get("start_timeout"),
         "hub_url": _ov("hub_url", (cfg.get("swarm") or {}).get("hub_url")),
         "stage_idx": int(stage_idx if stage_idx is not None else 0),
         "stages": int(stages if stages is not None else model.get("stages", 6)),

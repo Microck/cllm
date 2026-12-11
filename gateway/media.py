@@ -7,7 +7,7 @@ models.yaml entries:
 Existing entries without these keys are llama.cpp chat models, exactly as before.
 """
 
-RUNTIMES = ("llama.cpp", "vllm", "diffusers", "swarm", "fastvideo", "comfyui")
+RUNTIMES = ("llama.cpp", "vllm", "custom", "diffusers", "swarm", "fastvideo", "comfyui")
 KINDS = ("chat", "image", "video")
 
 # relay path (no leading slash) -> the model kind that serves it
@@ -61,8 +61,10 @@ def problems(m):
         out.append("runtime diffusers serves image or video models, not chat")
     if rt == "comfyui" and kind(m) != "video":
         out.append("runtime comfyui serves video models")
-    if rt in ("llama.cpp", "vllm", "swarm") and kind(m) != "chat":
+    if rt in ("llama.cpp", "vllm", "custom", "swarm") and kind(m) != "chat":
         out.append(f"runtime {rt} serves chat models; use runtime: diffusers for image/video")
+    if rt == "custom" and not m.get("start"):
+        out.append("custom engines need 'start' (the shell command that serves an OpenAI API on $CLLM_PORT)")
     if rt == "llama.cpp" and not (m.get("quant") or m.get("file")):
         out.append("llama.cpp models need 'file' or 'quant'")
     elif rt == "swarm" and not (m.get("quant") or m.get("file") or m.get("dataset")):
