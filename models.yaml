@@ -1,5 +1,5 @@
 # cllm model registry — abliterated (uncensored) models for 2x Tesla T4 (30 GB VRAM).
-# Pick with `cllm model <key>` (default) or `cllm up --model <key>`, or launch from the panel.
+# Pick with `cllm model <key>` (default) or `cllm up --model <key>`.
 #
 #   hf / file   HuggingFace GGUF repo + exact file (preferred: imatrix "i1" quants are more accurate
 #               per bit). `quant` alone also works (llama-server -hf repo:quant).

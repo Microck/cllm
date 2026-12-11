@@ -4,7 +4,7 @@ This page explains what happens between your tool and the GPU, and why each piec
 Start with the [README](../README.md) if you have not run cllm yet.
 
 ## Where does the model run?
-On one of two runtimes, picked with `runtime:` in `config.yaml` (or the panel's settings). Only the selected
+On one of two runtimes, picked with `runtime:` in `config.yaml` (`cllm init` sets it). Only the selected
 runtime launches.
 - **Kaggle**: cllm pushes a kernel to your Kaggle account. It runs on two T4s (30 GB) and spends Kaggle's free
   weekly GPU hours.
@@ -70,16 +70,16 @@ impossible to hit:
   account is launched in parallel (at most 2 queued per model, so it never hops endlessly), and the
   loser is cancelled once a launch actually runs. Queued accounts cool down 30 min.
 - **Account ranking**: weekly quota left, measured queue and ready times, failures (cooldown with
-  backoff). Accounts with < 1.5 h quota are skipped. Add accounts on the panel's Accounts page.
+  backoff). Accounts with < 1.5 h quota are skipped. Add accounts with `cllm account add <token>`.
 - **Idle**: a backend nobody used for `idle_stop_minutes` is stopped (above the always-on minimum). `cllm init`
   writes 25 min; without the setting it is 45.
 - **Unlimited sessions despite Kaggle's 12 h cap.** 25 min before a backend's cap a successor is
   launched; the relay then *warm-hands* every session: it replays the session's latest prompt on the
   successor (1 output token) and only then moves it, so the next turn is a cache hit, not a full
   re-read. The old backend retires once empty (or at its hard cap). Sessions on a backend that dies
-  are handed off the same way. `cllm autoscale` / panel show every decision and why.
-- Settings: the panel's Autoscale page, or `cllm autoscale on|off` and `--max N`. Manual launches
-  (`cllm up`, panel) are never cancelled for lack of demand.
+  are handed off the same way. `cllm autoscale` shows every decision and why.
+- Settings: `cllm autoscale on|off` and `--max N`, or the `autoscale:` section of `config.yaml`. Manual
+  launches (`cllm up`) are never cancelled for lack of demand.
 
 ## How does the kernel tell your PC where it is?
 The same way on Kaggle and Colab. The kernel opens a free cloudflared quick tunnel and posts its URL to [ntfy.sh](https://ntfy.sh) (free, no
@@ -114,6 +114,6 @@ admission control above were built from it. Most of the wall time is the model's
 
 ## Where do I see what it is doing?
 - `logs/requests.jsonl`: one line per request: backend, prompt tokens, cached tokens, time to
-  first token, output tokens (thinking vs answer), speed, loop cuts. Shown live in the panel.
+  first token, output tokens (thinking vs answer), speed, loop cuts.
 - `cllm sessions`: live sessions, their backends, load and handoffs; `cllm autoscale`: decisions.
 - `cllm status`, `cllm kstatus` (raw Kaggle state), `cllm doctor`, `journalctl --user -u cllm` (macOS: `<root>/logs/serve.log`).

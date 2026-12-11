@@ -2,8 +2,8 @@
 
 Rule: requests from this machine (127.0.0.1 / ::1) need no key. Anything else must present
 `gateway_api_key` (config) as `Authorization: Bearer <key>` or `x-api-key: <key>` (Anthropic
-SDKs), and may only use the model API (/v1/*, /health) — the panel and the /__relay and
-/admin endpoints stay local-only. If no real key is configured, non-local requests are
+SDKs), and may only use the model API (/v1/*, /health) — the /__relay, /admin and /mcp
+endpoints stay local-only. If no real key is configured, non-local requests are
 refused (secure by default).
 
 A tunnel (cloudflared, nginx...) connects from 127.0.0.1, so a request that carries proxy
@@ -80,9 +80,9 @@ class GatewayKeyMiddleware:
 # ---- local control surface: CSRF and DNS-rebinding guard --------------------------------------------------
 # /admin, /mcp and /__bridge can start processes (the shell harness runs arbitrary commands), so a web page
 # open in the user's browser must never reach them. A browser always sends Origin on a cross-site POST, and
-# cannot send Content-Type: application/json (or a custom header) cross-site without a CORS preflight that
-# cllm never grants. CLI and MCP clients send JSON and no Origin, so they keep working.
-GUARDED_PREFIXES = ("/admin", "/mcp", "/__bridge", "/chat-ui")
+# cannot send Content-Type: application/json cross-site without a CORS preflight that cllm never grants.
+# CLI and MCP clients send JSON and no Origin, so they keep working.
+GUARDED_PREFIXES = ("/admin", "/mcp", "/__bridge")
 LOCAL_NAMES = {"localhost", "127.0.0.1", "::1", "testserver"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -111,8 +111,8 @@ def guard_local(method, path, headers, allowed_hosts=()):
     if method not in SAFE_METHODS:
         ctype = h.get(b"content-type", "").split(";", 1)[0].strip().lower()
         has_body = h.get(b"content-length", "0").strip() not in ("", "0") or b"transfer-encoding" in h
-        if has_body and not h.get(b"x-cllm-panel") and ctype != "application/json":
-            return 403, "cllm: control requests need Content-Type: application/json or the X-Cllm-Panel header"
+        if has_body and ctype != "application/json":
+            return 403, "cllm: control requests need Content-Type: application/json"
     return None
 
 

@@ -1,7 +1,7 @@
 """`cllm uninstall`: remove everything cllm put on this machine, after showing exactly what will go.
 
 Order matters: GPUs first (so no Kaggle quota keeps burning), then the relay and the background service (so
-nothing restarts cllm), then the icon and the tool configs it wrote, then its own files, and the package last.
+nothing restarts cllm), then the tool configs it wrote, then its own files, and the package last.
 
 Never removed: your own Kaggle credentials (~/.kaggle/kaggle.json or ~/.kaggle/access_token), anything cllm did not
 create, and, in a git checkout, the repository itself (only cllm's runtime files inside it).
@@ -11,7 +11,7 @@ import os, pathlib, shutil, subprocess, sys, time, urllib.request
 from . import common
 
 # runtime files cllm writes into its root folder (all of them when the root is cllm's own config folder)
-RUNTIME = ["config.yaml", "config.yaml.bak", "models.yaml", "state", "logs", "media", "kaggle_accounts", "litellm",
+RUNTIME = ["config.yaml", "config.yaml.bak", "models.yaml", "state", "logs", "kaggle_accounts", "litellm",
            "bin/cloudflared", "bin/cloudflared.exe"]
 
 
@@ -43,11 +43,11 @@ def credential_files(cfg):
 
 
 def tool_undos():
-    """(tool id, what, label) for every tool setting cllm's Connect page wrote and can undo."""
+    """(tool id, what, label) for every tool setting `cllm connect` wrote and can undo."""
     from . import connect
     out = []
     try:
-        rows = connect.detect(force=True)
+        rows = connect.detect()
     except Exception:
         return out
     for r in rows:
@@ -100,7 +100,6 @@ def plan(keep_config=False):
     if relay_running():
         steps.append((f"Stop the cllm relay at {common.relay_base()}", "relay", None))
     steps.append(("Remove the background service, if installed", "service", None))
-    steps.append(("Remove the cllm desktop and app-menu icon, if present", "shortcut", None))
     for tool, what, label in tool_undos():
         steps.append((f"Undo cllm's change to {label}", "tool", (tool, what)))
     if not keep_config:
@@ -131,9 +130,6 @@ def run(steps, log=print):
             elif kind == "service":
                 from . import service
                 service.install(uninstall=True, log=lambda *a: None)
-            elif kind == "shortcut":
-                from . import shortcut
-                shortcut.remove(log=lambda *a: None)
             elif kind == "tool":
                 from . import connect
                 connect.undo(*detail)

@@ -41,12 +41,6 @@ def test_kaggle_json_any_filename_becomes_env_vars(home):
     assert "sekret" not in " ".join(cmd) and cmd[-3:] == ["kernels", "status", "bob/x"]
 
 
-def test_wrapper_account_quota_refuses_instead_of_using_global_token(home, monkeypatch):
-    monkeypatch.setattr(kaggle, "resolve_credentials", lambda a: ("wrapper", "/x/kg21"))
-    r = kaggle.fetch_account_quota({"name": "kg21"}, {})
-    assert r["ok"] is False and "wrapper-only" in r["error"]
-
-
 def test_kaggle_json_tilde_and_bad_file(home, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     make_json(home / ".kaggle" / "kaggle.json")

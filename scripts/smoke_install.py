@@ -4,7 +4,7 @@
 
 Creates a fresh virtual environment with no access to globally installed packages, installs the wheel into it, and
 then runs what a user runs: imports every module (catches undeclared dependencies), starts `cllm serve`, checks the
-panel and the first-request behaviour, and exercises update, stop and uninstall --dry-run. Exits non-zero on the
+relay's first-request behaviour, and exercises connect, update, stop and uninstall --dry-run. Exits non-zero on the
 first failure. Used by CI on Linux, macOS and Windows before every release.
 """
 import json, os, pathlib, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
@@ -30,7 +30,7 @@ def main(wheel):
     cllm = bindir / ("cllm.exe" if os.name == "nt" else "cllm")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("KAGGLE_", "CLLM_", "PYTHON"))}
     env.update(HOME=str(home), USERPROFILE=str(home), CLLM_ROOT=str(root), CLLM_NO_UPDATE_CHECK="1",
-               CLLM_NO_BROWSER="1", PYTHONIOENCODING="utf-8", PATH=str(bindir) + os.pathsep + env.get("PATH", ""))
+               PYTHONIOENCODING="utf-8", PATH=str(bindir) + os.pathsep + env.get("PATH", ""))
 
     def run_cmd(cmd, **kw):
         kw.setdefault("env", env)
@@ -98,7 +98,7 @@ def main(wheel):
     if not cfg.exists():
         return finish(base)
     cfg.write_text(cfg.read_text(encoding="utf-8").replace("relay_port: 8080", f"relay_port: {PORT}"), encoding="utf-8")
-    # what the panel does after Kaggle accepts a token: append the first account to this exact starter config
+    # what `cllm account add` does after Kaggle accepts a token: append the first account to this exact starter config
     code = ("import os, pathlib, yaml\nfrom gateway import yamledit\n"
             "p = pathlib.Path(os.environ['CLLM_ROOT']) / 'config.yaml'\n"
             "t = yamledit.append_account(p.read_text(encoding='utf-8'), {'name': 'kg1', 'user': 'smoke'})\n"
@@ -121,21 +121,11 @@ def main(wheel):
     log.flush()
     check("cllm serve starts and answers", up, (base / "serve.log").read_text(encoding="utf-8", errors="replace")[-1500:])
     if up:
-        class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *a, **k):
-                return None
         try:
-            urllib.request.build_opener(NoRedirect).open(urllib.request.Request(
-                f"http://127.0.0.1:{PORT}/", headers={"Accept": "text/html"}), timeout=5)
-            code_, loc = 200, ""
-        except urllib.error.HTTPError as e:
-            code_, loc = e.code, e.headers.get("location", "")
-        check("browser at / is sent to the panel", code_ == 307 and loc == "/admin", f"{code_} {loc}")
-        try:
-            html = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/admin", timeout=5).read().decode("utf-8", errors="replace")
-            check("panel loads", "cllm" in html.lower())
+            root_doc = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=5).read())
+            check("/ answers with a JSON pointer to the APIs", root_doc.get("openai_api") == "/v1", str(root_doc))
         except Exception as e:
-            check("panel loads", False, str(e))
+            check("/ answers with a JSON pointer to the APIs", False, str(e))
         req = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", method="POST",
                                      data=json.dumps({"model": "cllm", "messages": [{"role": "user", "content": "hi"}]}).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -146,43 +136,20 @@ def main(wheel):
             body, status = e.read().decode("utf-8", errors="replace"), e.code
         except Exception as e:
             body, status = str(e), 0
-        check("chat with no account fails fast with a pointer to the panel",
+        check("chat with no account fails fast with a pointer to `cllm init`",
               status == 503 and "no_account" in body and time.time() - t0 < 15, f"{status} {body[:200]}")
         try:
-            api = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/admin/api/update", timeout=10).read())
-            check("update endpoint answers", "enabled" in api)
+            st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/admin/api/state", timeout=10).read())
+            check("state endpoint answers (claude-cllm reads it)", "pool" in st and "models" in st)
         except Exception as e:
-            check("update endpoint answers", False, str(e))
+            check("state endpoint answers (claude-cllm reads it)", False, str(e))
         if real_token:
-            def panel_api(method, path, payload=None):
-                hdrs = {"X-Cllm-Panel": "1"}
-                data = None
-                if payload is not None:
-                    hdrs["Content-Type"] = "application/json"
-                    data = json.dumps(payload).encode("utf-8")
-                rq = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, headers=hdrs, method=method)
-                try:
-                    with urllib.request.urlopen(rq, timeout=120) as resp:
-                        return resp.status, json.loads(resp.read().decode("utf-8", errors="replace"))
-                except urllib.error.HTTPError as e:
-                    return e.code, json.loads(e.read().decode("utf-8", errors="replace") or "{}")
-                except Exception as e:
-                    return 0, {"msg": str(e)}
-
-            st, d = panel_api("POST", "/admin/api/accounts/add", {"token": real_token})
-            check("real token adds first account through panel API", st == 200 and d.get("ok") is True and bool(d.get("user")),
-                  f"{st} {d.get('msg', '')}")
-            st, d = panel_api("GET", "/admin/api/accounts")
-            accts = d.get("accounts") or []
-            check("real account appears in /admin/api/accounts with valid credentials",
-                  st == 200 and any(a.get("name") == "kg1" and (a.get("credentials") or {}).get("ok") is True for a in accts),
-                  f"{st} {accts}")
-            st, d = panel_api("POST", "/admin/api/accounts/sync-quota", {})
-            check("real account sync-quota succeeds", st == 200 and "kg1" in (d.get("synced") or []),
-                  f"{st} {d.get('msg', '')}")
-            st, d = panel_api("POST", "/admin/api/accounts/remove",
-                              {"name": "kg1", "delete_credentials": True, "confirm_credentials": "kg1"})
-            check("real account removes cleanly", st == 200 and d.get("ok") is True, f"{st} {d.get('msg', '')}")
+            r = run_cmd([str(cllm), "account", "add", real_token], cwd=str(base), timeout=180)
+            check("real token adds the first account with `cllm account add`", r.returncode == 0 and "added kg1" in r.stdout,
+                  (r.stdout + r.stderr)[-500:])
+            r = run_cmd([str(cllm), "account", "list"], cwd=str(base), timeout=60)
+            check("real account appears in `cllm account list`", r.returncode == 0 and "kg1" in r.stdout,
+                  (r.stdout + r.stderr)[-500:])
 
     print("commands:", flush=True)
     r = run_cmd([str(cllm), "update", "--check"], env={**env, "CLLM_NO_UPDATE_CHECK": "0"}, cwd=str(base), timeout=60)
@@ -190,8 +157,8 @@ def main(wheel):
     r = run_cmd([str(cllm), "uninstall", "--dry-run"], cwd=str(base), timeout=60)
     check("cllm uninstall --dry-run lists the plan", r.returncode == 0 and "Uninstall the cllm-gateway package" in r.stdout,
           (r.stdout + r.stderr)[-400:])
-    r = run_cmd([str(cllm), "shortcut", "--help"], cwd=str(base), timeout=60)
-    check("cllm shortcut is available", r.returncode == 0)
+    r = run_cmd([str(cllm), "connect"], cwd=str(base), timeout=120)
+    check("cllm connect lists the tools", r.returncode == 0 and "claude-code" in r.stdout, (r.stdout + r.stderr)[-400:])
     if up:
         r = run_cmd([str(cllm), "stop"], cwd=str(base), timeout=60)
         gone = proc.wait(timeout=30) is not None if r.returncode == 0 else False

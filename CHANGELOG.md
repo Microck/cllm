@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 (2026-12-11)
+
+- cllm no longer has a web interface. The control panel at `/admin`, the chat page at `/chat`, the llama.cpp chat UI
+  at `/chat-ui/`, the cllm Agents workspace, the desktop icon (`cllm shortcut`) and the first-run welcome page are
+  gone. Everything runs from the `cllm` command.
+- New: `cllm connect` replaces the panel's Connect page. With no argument it lists Claude Code, opencode, Codex CLI,
+  Gemini CLI, Qwen Code, Cursor, Aider and Antigravity and what it can set up for each. `cllm connect <tool>` points
+  the tool's models at cllm, `--mcp` adds cllm's MCP server instead, and `--undo` restores the file from its backup.
+- The rest of the panel maps to commands you already have: `cllm init` and `cllm account add` add accounts,
+  `cllm up`, `cllm down` and `cllm rotate` start and stop GPUs, `cllm autoscale` changes scaling, `cllm add` adds a
+  model, `cllm status` and `cllm sessions` show the pool, and `cllm doctor` runs the checks. To remove or disable an
+  account, or to change a setting, edit `config.yaml`. The request log stays in `logs/requests.jsonl`.
+- Running `cllm` with no command prints the help instead of opening a browser. `cllm setup` is gone, and `cllm serve`
+  never opens a browser, so `--no-browser` is gone too. `cllm up` without an account tells you to run `cllm init`.
+- `http://127.0.0.1:8080/` answers every client with a short JSON pointer to the APIs.
+- Pinning a backend so autoscale never stops it is gone; it was only possible from the panel.
+- The relay no longer keeps copies of generated images and videos (the panel's history), so the `media` folder and
+  `media_max_mb` are no longer used. The `webui_port` and `panel_telemetry` settings are gone as well.
+- The one-line installers no longer add a desktop icon, and `cllm uninstall` no longer looks for one.
+
 ## 0.4.7 (2026-12-11)
 
 - The GPU lookup behind fit checks reads a model's `provider:` pin, so a `provider: kaggle` model sizes against

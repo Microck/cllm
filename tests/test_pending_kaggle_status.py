@@ -1,5 +1,5 @@
 """Pending-launch dead-kernel detection: a kernel that dies before ever talking to the gist
-(no GPU allocated, instant crash) must show as failed in the panel instead of 'queue active'
+(no GPU allocated, instant crash) must show as failed in `cllm status` instead of 'queue active'
 forever. Uses the real supervisor bookkeeping; Kaggle's CLI is the only thing stubbed."""
 import time
 

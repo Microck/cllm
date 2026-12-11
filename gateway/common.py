@@ -48,7 +48,7 @@ def data_path(rel):
 
 
 def _seed_models():
-    """An installed (non-checkout) root gets its own models.yaml so the panel can append to it."""
+    """An installed (non-checkout) root gets its own models.yaml so `cllm add` can append to it."""
     if not MODELS_FILE.exists():
         src = DATA_DIR / "models.yaml"
         if src.exists():
@@ -91,7 +91,7 @@ def resolve_model(key):
     m["key"] = key
     return m
 
-# state.json is read-modified-written by several processes (CLI, the relay's panel actions,
+# state.json is read-modified-written by several processes (CLI, the relay,
 # the supervisor and its launch threads). One cross-process lock (flock) + a re-entrant
 # thread lock makes every mutation atomic, so concurrent updates are never lost.
 LOCK_FILE = ROOT / "state" / ".state.lock"
@@ -238,7 +238,7 @@ def account_provider(account, cfg=None):
     return account_config(account, cfg).get("provider") or "kaggle"
 
 def selected_runtime(cfg=None):
-    """The runtime the user picked (`runtime:` in config.yaml, set by `cllm init` and the Settings page). cllm only
+    """The runtime the user picked (`runtime:` in config.yaml, set by `cllm init`). cllm only
     launches on accounts of this provider; the other provider's accounts stay idle, so a slow Colab allocation never
     spills onto Kaggle. Unset: colab when a Colab account exists, else kaggle (configs written before the setting)."""
     cfg = cfg if cfg is not None else load_config()

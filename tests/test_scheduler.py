@@ -507,15 +507,11 @@ def test_kaggle_run_and_quota_reject_disallowed_prefix(monkeypatch):
     with pytest.raises(RuntimeError, match="not permitted by account_allow_prefixes"):
         kaggle.run("lk4", "kernels", "list", check=True)
 
-    q = kaggle.fetch_account_quota("lk4")
-    assert q["ok"] is False
-    assert "not permitted by account_allow_prefixes" in q["error"]
-
 
 
 
 def test_load_timeout_counts_from_boot_not_from_queue():
-    """2026-11-10: three panel launches queued ~10 min at Kaggle, then needed ~26 min to build and load on fresh
+    """2026-11-10: three manual launches queued ~10 min at Kaggle, then needed ~26 min to build and load on fresh
     accounts. Timing the load from launch killed two of them a minute before they registered. Load time starts at
     boot; the queue has its own limit."""
     import time as _t

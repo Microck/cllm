@@ -503,7 +503,7 @@ def _suggest_gguf(repo, token):
 
 
 def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(), hw=("2xT4", 30, 2)):
-    """Everything `cllm add` and the panel need. -> dict with runtime, kind, entry (the models.yaml entry),
+    """Everything `cllm add` needs. -> dict with runtime, kind, entry (the models.yaml entry),
     key (suggested/validated name), files (GGUF candidates with sizes), chosen, warnings, fits.
     `hw`: common.hardware() of the selected runtime; GGUF quant, context and fit are sized to it."""
     token = token or os.environ.get("HF_TOKEN") or None

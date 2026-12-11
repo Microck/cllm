@@ -1,9 +1,8 @@
 """cllm add / inspect_model: type detection, quant choice, ctx and VRAM estimates, models.yaml writing,
-CLI and panel endpoints. HuggingFace is faked at the single network seam (inspect_model._get)."""
+and the CLI. HuggingFace is faked at the single network seam (inspect_model._get)."""
 import json, struct, sys, pathlib
 import pytest, yaml
-from fastapi.testclient import TestClient
-from gateway import common, inspect_model as im, media, relay, cli
+from gateway import common, inspect_model as im, media, cli
 
 GB = 10 ** 9
 
@@ -366,7 +365,7 @@ def test_shipped_registry_is_valid_and_existing_entries_unchanged():
         assert media.problems(m) == [], k
 
 
-# ---- CLI and panel ------------------------------------------------------------------------------------
+# ---- CLI ------------------------------------------------------------------------------------------
 @pytest.fixture
 def registry_backup():
     saved = common.MODELS_FILE.read_text(encoding="utf-8")
@@ -428,31 +427,3 @@ def test_cli_models_and_model_handle_media(hf, registry_backup, capsys):
             cli.main(["model", "sdxl-t"])
     finally:
         common.CONFIG_FILE.unlink(missing_ok=True)
-
-
-def test_panel_inspect_and_add(hf, registry_backup):
-    _sdxl(hf)
-    common.CONFIG_FILE.write_text("relay_host: 127.0.0.1\nrelay_port: 18199\ndefault_model: validate-3b\naccounts: []\n", encoding="utf-8")
-    relay._cfg["mtime"] = 0
-    try:
-        c = TestClient(relay.app, client=("127.0.0.1", 50000))
-        r = c.post("/admin/api/inspect", json={"source": "stabilityai/sdxl-turbo"})
-        j = r.json()
-        assert r.status_code == 200 and j["ok"] and j["kind"] == "image" and j["runtime"] == "diffusers" and j["key"] == "sdxl-turbo-2"   # shipped registry has sdxl-turbo
-        assert "sdxl-turbo-2" not in common.load_models()                     # inspect never writes
-        r = c.post("/admin/api/add-from-hf", json={"source": "stabilityai/sdxl-turbo", "name": "my-sdxl"})
-        assert r.status_code == 200 and r.json()["key"] == "my-sdxl"
-        assert media.kind(common.load_models()["my-sdxl"]) == "image"
-        r = c.post("/admin/api/add-from-hf", json={"source": "stabilityai/sdxl-turbo", "name": "my-sdxl"})
-        assert r.status_code == 400 and "already exists" in r.json()["msg"]
-        r = c.post("/admin/api/inspect", json={"source": "garbage"})
-        assert r.status_code == 400 and not r.json()["ok"]
-        r = c.post("/admin/api/add-from-hf", json={"source": "stabilityai/sdxl-turbo", "name": "n2", "default": True})
-        assert r.status_code == 400 and "default" in r.json()["msg"]
-        r = c.post("/admin/api/add-model", json={"key": "manual-one", "hf": "a/b-GGUF", "quant": "Q4_K_M"})   # old endpoint intact
-        assert r.status_code == 200 and "manual-one" in common.load_models()
-        st = c.get("/admin/api/state").json()
-        kinds = {m["key"]: m["kind"] for m in st["models"]}
-        assert kinds["my-sdxl"] == "image" and kinds["validate-3b"] == "chat" and kinds["manual-one"] == "chat"
-    finally:
-        common.CONFIG_FILE.unlink(missing_ok=True); relay._cfg["mtime"] = 0

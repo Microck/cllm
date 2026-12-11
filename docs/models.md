@@ -24,7 +24,7 @@ Which one?
 - Run both at once on two accounts (`cllm up --model qwen3-coder-30b-abliterated`), then pick per
   session: `CLLM_MODEL=qwen3-coder-30b-abliterated claude-cllm`.
 
-Add any GGUF from the panel (Models, then Add from Hugging Face) or with `cllm add <repo>`. On Kaggle, keep weights + KV under ~28 GB. On Colab the selected GPU sets the limit. Image and video models: see *Any model* below.
+Add any GGUF with `cllm add <repo>`. On Kaggle, keep weights + KV under ~28 GB. On Colab the selected GPU sets the limit. Image and video models: see *Any model* below.
 
 ## How fast will a model run on each GPU?
 `cllm speed [model]` prints the expected decode tok/s on every GPU cllm can launch, without launching anything:
@@ -57,7 +57,7 @@ the abliterated chat models above) or `runtime: diffusers` for image and video p
 Kaggle kernel (fp16: the T4 has no bf16), behind the same tunnel keep-alive and relay, and are
 autoscaled like chat models (a request for a model that is not running starts it).
 
-**Add a model with one command** (or paste it in the panel: *Add a model* -> Inspect -> Add):
+**Add a model with one command:**
 ```bash
 cllm add mradermacher/Some-Model-abliterated-i1-GGUF            # GGUF -> llama.cpp chat model
 cllm add https://huggingface.co/org/name --file Q5_K_M --ctx 65536 --name my-model --default
@@ -96,7 +96,7 @@ curl -s http://127.0.0.1:8080/v1/videos/generations -H 'Content-Type: applicatio
 ```
 Responses: images `{"created", "data": [{"b64_json", "seed"}]}`; videos `{"created", "data": [{"b64_mp4", "seed"}], "fps", "frames"}`;
 errors `{"error": {"message", "type"}}`. Chat clients (opencode, Claude Code, `claude-cllm`) are unchanged and never
-pick an image/video model. The panel's model library shows chat/image/video badges and has an *Images* test box.
+pick an image/video model. `cllm models` marks image and video models with their kind.
 
 **How it works.** The kernel pip-installs what the Kaggle image lacks (diffusers, transformers, accelerate,
 imageio-ffmpeg for video; never torch), loads the pipeline in fp16, and chooses placement from the loaded size:
