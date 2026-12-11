@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-11)
+
+- `cllm add --engine vllm` counted weights twice for repos that keep a second copy in a subfolder, such as
+  `openai/gpt-oss-20b` (`original/`). It reported 27.5 GB instead of 13.8 GB and refused GPUs the model fits. It now
+  counts only the top-level shards vLLM loads.
+
 ## 0.6.0 (2026-12-11)
 
 - `cllm bench <model>` measures a model's speed on a real GPU with one fixed request (about 2,000 tokens in, 256

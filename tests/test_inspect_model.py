@@ -292,7 +292,8 @@ def test_unsupported_repo_explains_what_cllm_runs(hf):
 
 
 def test_vllm_engine_serves_a_transformers_repo(hf):
-    repo(hf, "Qwen/Qwen3-8B-AWQ", [("config.json", 0), ("model-1.safetensors", 4.0), ("model-2.safetensors", 1.5)])
+    repo(hf, "Qwen/Qwen3-8B-AWQ", [("config.json", 0), ("model-1.safetensors", 4.0), ("model-2.safetensors", 1.5),
+                                   ("original/model.safetensors", 5.5)])    # a duplicate copy vLLM never loads
     hf.add("/Qwen/Qwen3-8B-AWQ/resolve/main/config.json",
            {"model_type": "qwen3", "max_position_embeddings": 40960, "quantization_config": {"quant_method": "awq"}})
     res = im.inspect_source("Qwen/Qwen3-8B-AWQ", engine="vllm", hw=("L4", 22.5, 1))

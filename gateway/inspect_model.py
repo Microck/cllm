@@ -514,7 +514,8 @@ def inspect_vllm(repo, files, token, ctx, budget):
     """A transformers-format text model (config.json + safetensors: bf16/fp16, AWQ, GPTQ) for `runtime: vllm`.
     vLLM loads the weights as stored and spreads them over every GPU (tensor parallel), so the fit check is the
     safetensors size against all of the GPU's VRAM, with room left for vLLM's KV cache."""
-    weights = sum(f["size"] for f in files if f["path"].endswith(".safetensors")) / 1e9
+    # only top-level shards: vLLM loads those, and repos like openai/gpt-oss-20b keep a second copy in original/
+    weights = sum(f["size"] for f in files if f["path"].endswith(".safetensors") and "/" not in f["path"]) / 1e9
     if not weights:
         raise InspectError(f"{repo} has no .safetensors weights: vLLM needs a transformers-format repo")
     body, _ = _get(f"{HF}/{repo}/resolve/main/config.json", token)

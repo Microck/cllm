@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cllm-gateway"          # Python package name; the commands are cllm and claude-cllm
-version = "0.6.0"
+version = "0.6.1"
 description = "Free GPU LLMs for Claude Code, opencode and any OpenAI client: Qwen on Kaggle's free T4s as a local OpenAI/Anthropic API"
 readme = "README.md"
 requires-python = ">=3.10"
