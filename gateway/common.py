@@ -72,8 +72,20 @@ def load_config():
                             f"(config lives in $CLLM_ROOT, default {ROOT}).") from None
 
 def load_models():
+    """models.yaml's models. A model whose `runtime` names an entry of the file's `engines:` section (a saved custom
+    engine, e.g. `runtime: tintero`) loads as `runtime: custom` with that engine's setup/start; the model's own keys
+    win, and `engine` keeps the name. Built-in runtimes cannot be shadowed by a saved engine of the same name."""
+    from . import media
     with open(MODELS_FILE, encoding="utf-8") as f:
-        return yaml.safe_load(f)["models"]
+        doc = yaml.safe_load(f)
+    engines = doc.get("engines") or {}
+    for m in doc["models"].values():
+        name = (m or {}).get("runtime")
+        if name in engines and name not in media.RUNTIMES:
+            own = {k: v for k, v in m.items() if k != "runtime"}
+            m.clear()
+            m.update(engines[name], **own, runtime="custom", engine=name)
+    return doc["models"]
 
 def resolve_model(key):
     models = load_models()

@@ -112,6 +112,24 @@ sglang-qwen3-8b:
   desc: "Qwen3-8B on SGLang"
 ```
 
+To reuse an engine across models, save it once under `engines:` at the top level of `models.yaml` and use its name
+as the runtime. A model's own `setup` or `start` overrides the saved one.
+
+```yaml
+engines:
+  sglang:
+    setup: pip install -q "sglang[all]"
+    start: python -m sglang.launch_server --model-path "$CLLM_MODEL_HF" --host 127.0.0.1 --port "$CLLM_PORT" --context-length "$CLLM_CTX"
+
+models:
+  qwen3-8b-sglang:
+    runtime: sglang
+    hf: Qwen/Qwen3-8B
+  qwen25-7b-sglang:
+    runtime: sglang
+    hf: Qwen/Qwen2.5-7B-Instruct
+```
+
 The kernel counts the engine as up when `/health` or `/v1/models` answers 200, and checks the cllm key in front of
 it, so the engine needs no key check of its own. When setup fails or the server never comes up, the launch fails
 at stage `custom_setup` or `server_health`, and the engine's output is in `llama-server.log` in the kernel's working

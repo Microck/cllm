@@ -182,3 +182,32 @@ def test_custom_engine_needs_a_start_command():
     from gateway import media
     assert any("start" in e for e in media.problems({"runtime": "custom", "hf": "a/b"}))
     assert media.problems({"runtime": "custom", "hf": "a/b", "start": "serve"}) == []
+
+
+def test_a_saved_engine_is_reused_by_name(tmp_path, monkeypatch):
+    from gateway import common, media
+    f = tmp_path / "models.yaml"
+    f.write_text("""
+engines:
+  myengine:
+    setup: make
+    start: ./serve --port "$CLLM_PORT"
+    start_timeout: 900
+models:
+  a:
+    runtime: myengine
+    hf: org/a
+  b:
+    runtime: myengine
+    hf: org/b
+    start: ./serve --fast --port "$CLLM_PORT"
+  c:
+    hf: org/c
+    quant: Q4_K_M
+""")
+    monkeypatch.setattr(common, "MODELS_FILE", f)
+    ms = common.load_models()
+    assert ms["a"] == {"runtime": "custom", "engine": "myengine", "hf": "org/a", "setup": "make",
+                       "start": './serve --port "$CLLM_PORT"', "start_timeout": 900}
+    assert ms["b"]["start"] == './serve --fast --port "$CLLM_PORT"' and ms["b"]["setup"] == "make"   # own keys win
+    assert "engine" not in ms["c"] and media.problems(ms["a"]) == [] and media.problems(ms["b"]) == []
