@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 (2026-12-11)
+
+- Custom engines answered 404 when they check the model name (vLLM does): clients send the cllm key or a `claude-*`
+  name. The kernel now reads the engine's own model id from `/v1/models` and puts it in each request.
+- `cllm bench` reported "None tok/s" when the bench request failed; it now prints the HTTP status and exits 1.
+
 ## 0.7.0 (2026-12-11)
 
 - `runtime: custom` runs a text model on any engine. The entry's `setup` and `start` shell commands install the

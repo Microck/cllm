@@ -140,14 +140,19 @@ def test_upstream_dead_before_hold_is_502_json(proxy):
 # started by the entry's shell commands. The kernel must find it healthy through /v1/models and keep the public
 # side behind the cllm key.
 ENGINE = r'''
-import os, http.server
+import os, json, http.server
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def _send(self, code, body):
+        self.send_response(code); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         ok = self.path == "/v1/models"
-        body = open("setup-ran").read().encode() if ok else b"no"
-        self.send_response(200 if ok else 404); self.send_header("Content-Length", str(len(body)))
-        self.end_headers(); self.wfile.write(body)
+        self._send(200 if ok else 404, json.dumps({"data": [{"id": "served-x"}],
+                                                   "setup": open("setup-ran").read()}).encode() if ok else b"no")
+    def do_POST(self):          # like vLLM: 404 for a model name it does not serve
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self._send(200 if req["model"] == "served-x" else 404, json.dumps(req).encode())
 http.server.HTTPServer(("127.0.0.1", int(os.environ["CLLM_PORT"])), H).serve_forever()
 '''
 
@@ -164,15 +169,20 @@ def test_custom_engine_runs_setup_and_start_and_proxy_checks_the_key(tmp_path):
         assert (tmp_path / "engine" / "setup-ran").read_text().strip() == "org/model 8192"   # env + cwd
         port = free_port()
         p = mod.start_proxy(port, mod.LLAMA_PORT)
-        def get(headers):
+        def call(headers, method="GET", path="/v1/models", body=None):
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            c.request("GET", "/v1/models", headers=headers)
+            c.request(method, path, body=body, headers=headers)
             r = c.getresponse()
             return r.status, r.read()
-        assert get({})[0] == 401
-        assert get({"Authorization": "Bearer wrong"})[0] == 401
-        assert get({"Authorization": "Bearer cllm-testkey"}) == (200, b"org/model 8192\n")
-        assert get({"x-api-key": "cllm-testkey"})[0] == 200
+        assert call({})[0] == 401
+        assert call({"Authorization": "Bearer wrong"})[0] == 401
+        status, body = call({"Authorization": "Bearer cllm-testkey"})
+        assert status == 200 and json.loads(body)["setup"] == "org/model 8192\n"
+        assert call({"x-api-key": "cllm-testkey"})[0] == 200
+        # clients name the model anything (the cllm key, claude-*): the proxy sends the engine's own name
+        status, body = call({"x-api-key": "cllm-testkey", "Content-Type": "application/json"}, "POST",
+                            "/v1/chat/completions", json.dumps({"model": "claude-sonnet", "messages": []}))
+        assert status == 200 and json.loads(body)["model"] == "served-x"
         p.shutdown()
     finally:
         srv.kill()
