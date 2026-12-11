@@ -279,10 +279,11 @@ def account_gpu(account, cfg=None):
     return account_config(account, cfg).get("gpu") or DEFAULT_COLAB_GPU
 
 
-def hardware(cfg=None):
-    """(label, usable VRAM in GB, GPU count) of the selected runtime. Model fit checks size against this."""
+def hardware(cfg=None, model=None):
+    """(label, usable VRAM in GB, GPU count) a model launches on: its `provider:` pin, else the selected runtime.
+    Model fit checks size against this; pass no model for a model that is not in models.yaml yet."""
     cfg = cfg if cfg is not None else load_config()
-    if selected_runtime(cfg) == "kaggle":
+    if model_runtime(model, cfg) == "kaggle":
         return KAGGLE_HW
     gpu = colab_gpu(cfg)
     return gpu, COLAB_GPUS.get(gpu, COLAB_GPUS[DEFAULT_COLAB_GPU]), 1

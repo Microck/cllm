@@ -28,6 +28,12 @@ def test_account_gpu():
     assert common.account_gpu("kg1", CFG) == "2xT4"
 
 
+def test_hardware_follows_the_models_provider_pin():
+    assert common.hardware(CFG)[0] == "L4"                              # unpinned: the selected runtime
+    assert common.hardware(CFG, {"provider": "kaggle"}) == common.KAGGLE_HW
+    assert common.hardware({**CFG, "runtime": "kaggle"}, {"provider": "colab"})[0] == "L4"
+
+
 def test_measured_groups_by_gpu_and_skips_short_replies(tmp_path):
     log = _log(tmp_path, [
         {"model": "m", "backend": "kaggle:colab", "gen_tps": 40, "prompt_n": 5000, "prompt_tps": 2000},  # gpu via account
