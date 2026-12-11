@@ -86,13 +86,15 @@ def cmd_bench(args):
     if args.key not in serving:
         print(f"starting a GPU for '{args.key}' (several minutes)...")
         orch.launch(model_key=args.key, wait=False)
-    print(f"benching '{args.key}': one request, {speed.BENCH_OUT} tokens out, once it is up and idle...")
+    print(f"benching '{args.key}': one request, up to {speed.BENCH_OUT} tokens out, once it is up and idle...")
     deadline = since + 3600
     while time.time() < deadline:
         time.sleep(10)
         row = speed.bench_result(args.key, since)
         if row and row.get("status") != 200:
-            print(f"error: the bench request failed with HTTP {row.get('status')} (see logs/requests.jsonl)"); sys.exit(1)
+            time.sleep(3)                       # the relay records the engine's reason just after the log row
+            why = (common.read_state().get("bench_errors") or {}).get(args.key) or f"HTTP {row.get('status')}"
+            print(f"error: bench failed: {why}"); sys.exit(1)
         if row:
             pre = f", prefill {row['prompt_tps']} tok/s" if row.get("prompt_tps") else ""
             print(f"{args.key} on {row.get('gpu', '?')}: {row.get('gen_tps')} tok/s decode{pre}. "

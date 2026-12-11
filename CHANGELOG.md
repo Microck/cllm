@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2 (2026-12-11)
+
+- A custom engine counts as up once it answers a one-token chat request. Tintero answers `/health` while the model
+  still loads and refused the first requests.
+- `cllm bench` no longer sends `ignore_eos`, which Tintero refuses: it asks for a long essay capped at 256 tokens.
+- A failed `cllm bench` prints the engine's error message, not just "HTTP Error 400".
+- docs/models.md has a tested Tintero recipe (Inkling-2-Mini: 45.4 tok/s decode on a Colab L4).
+
 ## 0.7.1 (2026-12-11)
 
 - Custom engines answered 404 when they check the model name (vLLM does): clients send the cllm key or a `claude-*`

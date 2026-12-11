@@ -4717,7 +4717,28 @@ def start_custom():
         log("custom engine serves", CUSTOM_MODEL["id"])
     except Exception as e:      # no /v1/models: requests keep the name the client sent
         log("custom engine: no model id from /v1/models:", e)
-    return srv
+    # Ready means it answers a chat request: some servers (Tintero) answer /health and /v1/models while the model is
+    # still loading and refuse requests until it is in.
+    deadline, last = time.time() + int(CFG.get("custom_timeout") or 1800), None
+    while time.time() < deadline:
+        if srv.poll() is not None:
+            break
+        try:
+            body = json.dumps({"model": CUSTOM_MODEL["id"] or MODEL_ID, "max_tokens": 1,
+                               "messages": [{"role": "user", "content": "hi"}]}).encode()
+            req = urllib.request.Request(f"http://127.0.0.1:{LLAMA_PORT}/v1/chat/completions", data=body,
+                                         headers={"Content-Type": "application/json",
+                                                  "Authorization": f"Bearer {CFG['api_key']}"})
+            with urllib.request.urlopen(req, timeout=300):
+                log("custom engine answered a chat request")
+                return srv
+        except urllib.error.HTTPError as e:
+            last = f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}"
+        except Exception as e:
+            last = str(e)
+        time.sleep(5)
+    ntfy("error", stage="server_health", tail=(f"no chat answer: {last}\n" + _server_tail(lines=60))[-1500:])
+    log("custom engine never answered a chat request:", last); srv.kill(); sys.exit(1)
 
 
 def main():

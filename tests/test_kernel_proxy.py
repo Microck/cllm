@@ -150,8 +150,12 @@ class H(http.server.BaseHTTPRequestHandler):
         ok = self.path == "/v1/models"
         self._send(200 if ok else 404, json.dumps({"data": [{"id": "served-x"}],
                                                    "setup": open("setup-ran").read()}).encode() if ok else b"no")
+    loading = [2]               # like Tintero: /health and /v1/models answer while the model still loads
     def do_POST(self):          # like vLLM: 404 for a model name it does not serve
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if H.loading[0]:
+            H.loading[0] -= 1
+            return self._send(503, b"loading")
         self._send(200 if req["model"] == "served-x" else 404, json.dumps(req).encode())
 http.server.HTTPServer(("127.0.0.1", int(os.environ["CLLM_PORT"])), H).serve_forever()
 '''
@@ -164,7 +168,7 @@ def test_custom_engine_runs_setup_and_start_and_proxy_checks_the_key(tmp_path):
              "start": f"exec {sys.executable} {tmp_path / 'engine.py'}"}
     mod = load_kernel(entry)
     mod.WORK, mod.LLAMA_PORT = str(tmp_path), free_port()
-    srv = mod.start_custom()
+    srv = mod.start_custom()                       # returns once a chat request gets an answer, not at /health
     try:
         assert (tmp_path / "engine" / "setup-ran").read_text().strip() == "org/model 8192"   # env + cwd
         port = free_port()
