@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7 (2026-12-11)
+
+- The GPU lookup behind fit checks reads a model's `provider:` pin, so a `provider: kaggle` model sizes against
+  Kaggle's two T4s (30 GB) instead of the selected Colab GPU. No current command fit-checks a pinned model, so
+  nothing visible changes yet; `cllm speed` now uses the same lookup instead of its own copy.
+
 ## 0.4.6 (2026-12-11)
 
 - `cllm speed` uses a measured L4 efficiency (0.70 of its memory bandwidth, from LocalScore's L4 runs) instead of the

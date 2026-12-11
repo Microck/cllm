@@ -28,8 +28,7 @@ def cmd_speed(args):
     if key not in models or media.kind(models[key]) != "chat" or media.runtime(models[key]) != "llama.cpp":
         print(f"error: '{key}' is not a llama.cpp chat model in models.yaml"); sys.exit(1)
     rows = speed.table(key, models, speed.measured(cfg=cfg))
-    current = common.hardware(cfg)[0] if not models[key].get("provider") else (
-        common.KAGGLE_HW[0] if models[key]["provider"] == "kaggle" else common.colab_gpu(cfg))
+    current = common.hardware(cfg, models[key])[0]
     print(f"{key}  (~{models[key].get('vram_gb', '?')} GB)")
     print(f"  {'GPU':6s} {'VRAM':>5s}  {'tok/s':>6s}  {'prefill':>7s}  source")
     for r in rows:
