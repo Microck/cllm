@@ -4603,7 +4603,7 @@ def main():
         ntfy("error", stage="no_gpu", note=gpus[:200])
         log("no GPU available; exiting"); sys.exit(1)
 
-    # Control watcher: from boot onward, listen for a 'stop' from the panel and exit at ANY
+    # Control watcher: from boot onward, listen for a 'stop' (`cllm down`) and exit at ANY
     # phase (build/download/serve) so a session can always be killed to free the GPU slot.
     def _control_watch(since):
         while True:

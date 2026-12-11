@@ -58,7 +58,7 @@ def pick_next_account(cfg, state, skip=(), runtime=None):
         accts = [a for a in accts if any(str(a).startswith(p) for p in allow)]
     if not accts:
         raise RuntimeError(f"No {runtime} accounts configured" + (f" matching account_allow_prefixes={allow}" if allow else "")
-                           + ". Add one, or switch the runtime in Settings.")
+                           + ". Add one, or switch `runtime:` in config.yaml.")
     start = (state.get("last_account_index", -1) + 1) % len(accts)
     off = disabled_accounts(cfg)
     for skipped in (set(skip) | off, set(skip)):          # disabled accounts only as a last resort
@@ -370,7 +370,7 @@ def await_ready(cfg, pending, log=print, overall_timeout=2700):
 def try_promote_pending(cfg, pending, log=print, events=None):
     """Non-blocking: read this pending's current status from the gist; if it reports a ready
     URL and the backend answers a real completion, promote it into the pool. Returns True if
-    promoted. Lets a fire-and-forget launch (CLI --no-wait or the web UI) auto-register."""
+    promoted. Lets a fire-and-forget launch (`cllm up --no-wait`, autoscale) auto-register."""
     if not pending:
         return False
     account = pending["account"]

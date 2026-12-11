@@ -177,5 +177,5 @@ When the subagent completes, the spawner parses git status, test logs, and the s
 2. **`gateway/mcp_server.py`**:
    - Expose `spawn_harness_subagent` and `list_subagents` over local MCP (`http://127.0.0.1:8080/mcp`).
    - Register the MCP server in Antigravity's `mcp_config.json` and Claude's config so any Main Agent can call it natively.
-3. **Admin Panel View (`/admin`)**:
-   - Subagent Fleet Monitor: view live running subagent sessions, their active harness, duration, diffs, and Kaggle GPU usage.
+3. **CLI (`cllm subagents`)**:
+   - Subagent fleet monitor: list running subagents with their harness, status, duration and changed files; `--id` shows one deliverable, `--cancel` stops one.

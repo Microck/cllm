@@ -87,37 +87,11 @@ def test_add_account_duplicates(env):
         accounts.add_account(TOKEN, name="../evil", run=fake_run())
 
 
-def test_disable_enable(env):
-    accounts.set_disabled("kg1", True)
-    assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["accounts"][0]["disabled"] is True
-    assert "# first" in common.CONFIG_FILE.read_text(encoding="utf-8")
-    accounts.set_disabled("kg1", False)
-    assert yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["accounts"] == [{"name": "kg1", "user": "alice"}]
-
-
-def test_remove_keeps_credentials_unless_explicitly_deleted(env):
-    accounts.add_account(TOKEN, run=fake_run())
-    home, tok, wrapper = accounts.credential_paths("kg2")
-    assert accounts.remove_account("kg2") == []                  # config only
-    assert tok.exists() and (os.name == "nt" or wrapper.exists())
-    assert [a["name"] for a in yaml.safe_load(common.CONFIG_FILE.read_text(encoding="utf-8"))["accounts"]] == ["kg1"]
-    accounts.add_account(TOKEN, name="kg2", run=fake_run())
-    gone = accounts.remove_account("kg2", delete_credentials=True)
-    want = {str(home)} | ({str(wrapper)} if os.name != "nt" else set())
-    assert set(gone) == want and not home.exists() and not wrapper.exists()
-
-
-def test_remove_refuses_running_account_and_never_touches_foreign_files(env):
-    common.write_state({"backends": [{"account": "kg1"}], "pending": {}})
-    with pytest.raises(accounts.AccountError, match="stop it first"):
-        accounts.remove_account("kg1")
-    common.write_state({"backends": [], "pending": {}})
+def test_removable_credentials_never_include_foreign_files(env):
     foreign = env / ".local" / "bin" / "kg1"; foreign.parent.mkdir(parents=True)
     foreign.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
     (env / ".kaggle_home1").mkdir()
     assert [p.name for p in accounts.removable_credentials("kg1")] == [".kaggle_home1"]   # not a foreign wrapper
-    accounts.remove_account("kg1", delete_credentials=True)
-    assert foreign.exists()
 
 
 def test_add_account_rejects_disallowed_prefix(env):

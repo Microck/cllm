@@ -21,7 +21,7 @@ Two halves, deliberately separated:
     * idle backends are retired (scale to zero if allowed), expiring ones replaced first
     * accounts ranked by remaining quota, measured boot/ready speed, and failure cooldowns
 """
-import collections, math, time
+import math, time
 from . import common, media
 
 # ----------------------------------------------------------------------------------------
@@ -29,7 +29,7 @@ from . import common, media
 # ----------------------------------------------------------------------------------------
 DEFAULTS = {
     "enabled": True,                 # demand-driven scaling; False = manual (cllm up/down only)
-    "min_backends": 0,               # always keep this many of the default model (panel "Always on")
+    "min_backends": 0,               # always keep this many of the default model up
     "max_backends": 3,               # never run more GPU kernels than this at once
     "sessions_per_backend": 2,       # conversations placed on one backend (placement, rebalance, autoscale demand)
     "slots_per_backend": 2,          # concurrent REQUESTS one backend accepts (= llama-server -np). Kept separate so a
@@ -53,7 +53,7 @@ DEFAULTS = {
 def settings(cfg):
     s = dict(DEFAULTS)
     s.update((cfg or {}).get("autoscale") or {})
-    # legacy knob from the panel: desired_pool = always-on minimum
+    # desired_pool (`cllm watch --size N`) = always-on minimum
     s["min_backends"] = max(int(s.get("min_backends") or 0), int((cfg or {}).get("desired_pool") or 0))
     return s
 
@@ -193,76 +193,18 @@ class Router:
         self.last_used = {}    # backend label -> last request time
         self.waiting = {}      # model -> requests currently waiting for a backend
         self.last_ok = {}      # backend label -> last time it answered a request successfully
-        self.recent = {}       # backend label -> deque of recent request start times (requests per minute)
-        self.client_recent = collections.deque(maxlen=4000)   # (ts, client) of recent request arrivals
-        self.ttft_recent = collections.deque(maxlen=2000)     # (ts, ttft seconds) for the fleet traffic card
         self.started = time.time()
 
     # -- bookkeeping -------------------------------------------------------------------
     def begin(self, label):
-        now = time.time()
         self.inflight[label] = self.inflight.get(label, 0) + 1
-        self.last_used[label] = now
-        q = self.recent.get(label)
-        if q is None:
-            q = self.recent[label] = collections.deque(maxlen=4000)
-        q.append(now)
-
-    def rpm(self, label, window=60.0):
-        """Requests started on `label` in the last `window` seconds, scaled to a per-minute rate."""
-        q = self.recent.get(label)
-        if not q:
-            return 0
-        cut = time.time() - window
-        while q and q[0] < cut:
-            q.popleft()
-        return round(len(q) * 60.0 / window, 1)
-
-    def client_rpm(self, window=60.0):
-        """{client: requests a minute over `window`}."""
-        now = time.time()
-        cut = now - window
-        while self.client_recent and self.client_recent[0][0] < cut - 3599:  # keep a little over an hour
-            self.client_recent.popleft()
-        counts = {}
-        for ts, c in self.client_recent:
-            if ts >= cut:
-                counts[c] = counts.get(c, 0) + 1
-        return {c: round(n * 60.0 / window, 1) for c, n in counts.items()}
-
-    def traffic_series(self, buckets=60, bucket_s=60):
-        """Per-`bucket_s` request counts, oldest first, `buckets` entries covering the last
-        buckets*bucket_s seconds. Uses the per-backend recent deques (no log scan)."""
-        now = time.time()
-        cut = now - buckets * bucket_s
-        total = [0] * buckets
-        for q in self.recent.values():
-            for ts in q:
-                if ts >= cut:
-                    total[int((ts - cut) // bucket_s)] += 1
-        return total
-
-    def ttft_p50(self, window=3600):
-        """Median time to first token over `window` seconds, from in-memory samples."""
-        now = time.time()
-        cut = now - window
-        vals = [t for ts, t in self.ttft_recent if ts >= cut]
-        if not vals:
-            return None
-        vals.sort()
-        m = len(vals) // 2
-        return round(vals[m] if len(vals) % 2 else (vals[m - 1] + vals[m]) / 2, 2)
+        self.last_used[label] = time.time()
 
     def end(self, label):
         self.inflight[label] = max(0, self.inflight.get(label, 0) - 1)
         self.last_used[label] = time.time()
 
-    def note_client(self, client):
-        if client:
-            self.client_recent.append((time.time(), client))
-
-    def touch_session(self, key, model, body_len, client=None):
-        self.note_client(client)
+    def touch_session(self, key, model, body_len):
         if not key:
             return None
         now = time.time()
@@ -271,8 +213,6 @@ class Router:
             s = self.sessions[key] = {"backend": None, "model": model, "first": now, "last": now,
                                       "n": 0, "big": False}
         s["last"] = now; s["n"] += 1; s["model"] = model
-        if client:
-            s["client"] = client
         s["big"] = s["big"] or body_len >= 24000          # ~6K+ tokens: a real agent conversation
         if len(self.sessions) > 5000:                     # bound memory: drop the stalest
             for k, _ in sorted(self.sessions.items(), key=lambda kv: kv[1]["last"])[:1000]:

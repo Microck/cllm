@@ -1,22 +1,22 @@
-"""Connect page: point every harness and app at cllm, from the control panel.
+"""`cllm connect`: point every harness and app at cllm.
 
 Each tool has up to two options:
   models  the tool's model provider points at the relay, so it runs on the GPU pool
-  mcp     the tool gets cllm's MCP server, so it can start and steer cllm agents (spawn_harness_subagent and friends)
+  mcp     the tool gets cllm's MCP server, so it can start and steer cllm subagents (spawn_harness_subagent and friends)
 
-GET  /admin/api/connect                      -> {"tools": [...]} (detected, cached for 30 s)
-POST /admin/api/connect/{tool}/setup {what}  -> writes the config (a timestamped backup first)
-POST /admin/api/connect/{tool}/undo  {what}  -> restores the backup, or removes what setup added
+detect()            -> one row per tool: installed, version, and the state of each option
+setup(tool, what)   -> writes the config (a timestamped backup first)
+undo(tool, what)    -> restores the backup, or removes what setup added
 
 Setup never loses what the user already has: JSON files are merged key by key, JSONC and TOML get a block inserted
-next to their own content, and every write keeps `<file>.cllm-bak-<time>` so Undo puts the file back exactly.
+next to their own content, and every write keeps `<file>.cllm-bak-<time>` so undo puts the file back exactly.
 """
 import json, os, pathlib, re, shutil, subprocess, time, sys
 import yaml
 from . import common, yamledit
 
-_CACHE = {"at": 0, "rows": None}
 BAK = ".cllm-bak-"
+TOOLS = ("claude-code", "opencode", "agy", "gemini", "codex", "cursor", "qwen-code", "aider")   # detect() order
 
 
 def _home():
@@ -268,7 +268,7 @@ _MARK = "rem cllm-launcher"
 
 
 def _launcher(bin_dir):
-    """Where the panel installs claude-cllm: a symlink on POSIX, a .cmd shim on Windows (symlinks need admin there)."""
+    """Where `cllm connect` installs claude-cllm: a symlink on POSIX, a .cmd shim on Windows (symlinks need admin there)."""
     return bin_dir / ("claude-cllm.cmd" if os.name == "nt" else "claude-cllm")
 
 
@@ -283,7 +283,7 @@ def _install_launcher(dst):
 
 
 def _ours(link):
-    """True only for a claude-cllm launcher this install's panel created (symlink to bin/claude-cllm, or our .cmd shim)."""
+    """True only for a claude-cllm launcher `cllm connect` created (symlink to bin/claude-cllm, or our .cmd shim)."""
     try:
         if link.is_symlink():
             return pathlib.Path(os.readlink(link)).resolve() == (common.PKG_ROOT / "bin" / "claude-cllm").resolve()
@@ -302,9 +302,7 @@ def _opt(what, label, state, detail, can_setup=False, can_undo=False):
     return {"what": what, "label": label, "state": state, "detail": detail, "can_setup": can_setup, "can_undo": can_undo}
 
 
-def detect(force=False):
-    if not force and _CACHE["rows"] is not None and time.time() - _CACHE["at"] < 30:
-        return _CACHE["rows"]
+def detect():
     P, rows = _paths(), []
 
     claude = common.which("claude")
@@ -391,8 +389,8 @@ def detect(force=False):
         cm = _load_json(P["cursor"]).get("mcpServers") or {}
     except SetupError:
         pass
-    rows.append({"id": "cursor", "name": "Cursor", "installed": cursor_dir or None, "version": None, "command": None, "options": [
-        _opt("models", "Run on cllm's models", "manual", "Settings, Models: override the OpenAI base URL with the relay address below."),
+    rows.append({"id": "cursor", "name": "Cursor", "installed": cursor_dir, "version": None, "command": None, "options": [
+        _opt("models", "Run on cllm's models", "manual", "Settings, Models: override the OpenAI base URL with the relay's /v1 address."),
         _opt("mcp", "cllm tools over MCP", "on" if _cllm_key(cm) else "off" if cursor_dir else "missing",
              f"cllm is in {P['cursor']}" if _cllm_key(cm) else f"adds cllm to {P['cursor']}",
              can_setup=cursor_dir and not _cllm_key(cm), can_undo=_has_backup(P["cursor"]))]})
@@ -423,18 +421,6 @@ def detect(force=False):
                           f"cllm settings in {P['aider']}" if aon else f"sets openai-api-base and model in {P['aider']}",
                           can_setup=bool(aider) and not aon, can_undo=_has_backup(P["aider"]))]})
 
-    for tid, name, detail in (("openai", "Other OpenAI-compatible apps", "Cline, Roo Code, Continue, Open WebUI: paste the base URL and key"),
-                              ("code", "Python and JavaScript", "OpenAI SDK with base_url set to the relay"),
-                              ("phone", "Phone through the tunnel", "needs the remote tunnel and a gateway key")):
-        rows.append({"id": tid, "name": name, "installed": None, "version": None, "command": None,
-                     "options": [_opt("models", "Run on cllm's models", "manual", detail)]})
-
-    for r in rows:                                   # older fields the page used before options existed
-        m = r["options"][0]
-        r["configured"] = any(o["state"] == "on" for o in r["options"]) or None if r["installed"] is None else any(o["state"] == "on" for o in r["options"])
-        r["can_setup"] = any(o["can_setup"] for o in r["options"])
-        r["detail"] = m["detail"] if r["installed"] is not False else f"{r['name']} is not installed"
-    _CACHE.update(at=time.time(), rows=rows)
     return rows
 
 
@@ -448,11 +434,10 @@ def _run(cmd):
 def setup(tool, what="models", relay="http://127.0.0.1:8080"):
     """-> message. Raises SetupError with the reason and the manual fix."""
     P = _paths()
-    _CACHE["rows"] = None
     if tool == "claude-code":
         claude = common.which("claude")
         if not claude:
-            raise SetupError("Claude Code is not installed: install it first, then press Set up again.")
+            raise SetupError("Claude Code is not installed: install it first, then run this again.")
         if what == "mcp":
             try:
                 if _cllm_key(_load_json(P["claude_json"]).get("mcpServers")):
@@ -460,7 +445,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
             except SetupError:
                 pass
             _run([claude, "mcp", "add", "--scope", "user", "--transport", "http", "cllm", f"{relay}/mcp"])
-            return "Added cllm to Claude Code's MCP servers. New Claude Code sessions can start cllm agents."
+            return "Added cllm to Claude Code's MCP servers. New Claude Code sessions can start cllm subagents."
         if common.which("claude-cllm"):
             return "claude-cllm is already installed."
         src = common.PKG_ROOT / "bin" / "claude-cllm"
@@ -475,7 +460,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
         return f"Installed {dst}. Run claude-cllm." + ("" if on_path else f" Add {P['bin']} to PATH first.")
     if tool == "opencode":
         if not common.which("opencode"):
-            raise SetupError("opencode is not installed: install it first, then press Set up again.")
+            raise SetupError("opencode is not installed: install it first, then run this again.")
         cur = _opencode_config() or (_home() / ".config" / "opencode" / "opencode.jsonc")
         if not cur.exists():
             _backup(cur)
@@ -492,7 +477,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
         return f"Added the cllm provider to {cur}. Run `opencode -m cllm/cllm`."
     if tool == "qwen-code":
         if not common.which("qwen"):
-            raise SetupError("Qwen Code is not installed: install it first (npm install -g @qwen-code/qwen-code), then press Set up again.")
+            raise SetupError("Qwen Code is not installed: install it first (npm install -g @qwen-code/qwen-code), then run this again.")
         if what != "models":
             raise SetupError("cllm connects to Qwen Code as a model provider.")
         data = _load_json(P["qwen"])
@@ -508,7 +493,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
         return f"Added cllm to {P['qwen']} and selected it. Run `qwen`; /model switches back to your other models."
     if tool == "aider":
         if not common.which("aider"):
-            raise SetupError("Aider is not installed: install it first (pip install aider-chat), then press Set up again.")
+            raise SetupError("Aider is not installed: install it first (pip install aider-chat), then run this again.")
         if what != "models":
             raise SetupError("cllm connects to Aider as a model provider.")
         data = _load_yaml_map(P["aider"])
@@ -522,7 +507,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
         return f"Configured cllm in {P['aider']}. Run `aider`."
     if tool in ("agy", "gemini", "cursor"):
         if what != "mcp":
-            raise SetupError("This tool runs its own models; cllm joins it as tools over MCP only.")
+            raise SetupError("This tool runs its own models; cllm joins it as tools over MCP only: add --mcp.")
         p = {"agy": P["agy_mcp"], "gemini": P["gemini"], "cursor": P["cursor"]}[tool]
         if tool == "cursor" and not p.parent.exists():
             raise SetupError("Cursor is not installed (no ~/.cursor folder).")
@@ -540,7 +525,7 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
         return f"Added cllm to {p}. Restart the tool to load it."
     if tool == "codex":
         if not common.which("codex"):
-            raise SetupError("Codex CLI is not installed: install it first, then press Set up again.")
+            raise SetupError("Codex CLI is not installed: install it first, then run this again.")
         cur = P["codex"].read_text(encoding="utf-8", errors="replace") if P["codex"].exists() else ""
         if what == "mcp" and "[mcp_servers.cllm]" in cur:
             return "cllm is already in Codex's MCP servers."
@@ -556,12 +541,11 @@ def setup(tool, what="models", relay="http://127.0.0.1:8080"):
                      + f"base_url = {_toml_str(relay + '/v1')}\nwire_api = \"chat\"\n\n"
                      + "[profiles.cllm]\nmodel_provider = \"cllm\"\nmodel = \"cllm\"\n")
         return "Added a cllm provider and profile to ~/.codex/config.toml. Run `codex --profile cllm`."
-    raise SetupError(f"'{tool}' has no automatic setup: follow the steps on the page.")
+    raise SetupError(f"'{tool}' has no automatic setup. Tools cllm can set up: {', '.join(TOOLS)}.")
 
 
 def undo(tool, what="models"):
     P = _paths()
-    _CACHE["rows"] = None
     if tool == "claude-code":
         if what == "mcp":
             claude = common.which("claude")
@@ -573,7 +557,7 @@ def undo(tool, what="models"):
         if _ours(dst):
             dst.unlink()
             return f"Removed {dst}."
-        raise SetupError("claude-cllm was not installed by the panel, so it is left alone.")
+        raise SetupError("claude-cllm was not installed by `cllm connect`, so it is left alone.")
     if tool == "qwen-code":
         msg = _undo_file(P["qwen"])
         if _has_backup(P["qwen_env"]):

@@ -22,14 +22,14 @@ Common errors you may see while setting up or using `cllm`, why they happen, and
 - **Why:** `cllm doctor` checks the local relay (`/__relay/health`) and active GPU backends before sending probe requests.
 - **Fix:** Copy the `->` fix line `cllm doctor` prints:
   - `relay` failed: run `cllm serve` (or `cllm install-service`).
-  - `pool` failed (`no backend`): run `cllm up` (or enable always-on in the panel).
+  - `pool` failed (`no backend`): run `cllm up` (or `cllm autoscale on`).
   - `backend <account>` unhealthy: run `cllm rotate`.
   - `rendezvous ntfy` / `rendezvous gist` failed: run `cllm init --force` (for `rendezvous_secret`) or `cllm init --github-token <token>` (for `gist_id`), or check `ntfy_server` / `gist_token`.
 
 ## Kaggle token rejected
 
 - **Why:** `gateway/accounts.py` and `gateway/kaggle.py` expect either a Kaggle API token formatted as `KGAT_<32 hex>` or the contents of `kaggle.json`, and Kaggle only grants GPUs to accounts with a verified phone number.
-- **Fix:** Open `kaggle.com` → **Settings** → **API** (API Tokens), create a `KGAT_` token (or download `kaggle.json`), verify your phone number if prompted, and paste it again in the panel or save it to `~/.kaggle/access_token`.
+- **Fix:** Open `kaggle.com` → **Settings** → **API** (API Tokens), create a `KGAT_` token (or download `kaggle.json`), verify your phone number if prompted, and add it again with `cllm account add <token>` or save it to `~/.kaggle/access_token`.
 
 ## `colab CLI not found`
 
@@ -38,5 +38,5 @@ Common errors you may see while setting up or using `cllm`, why they happen, and
 
 ## A Colab launch stays queued
 
-- **Why:** The selected GPU pool is full. The runner retries every 30 seconds, and the panel shows the launch as queued.
-- **Fix:** Wait, or pick another GPU under settings. Bigger GPUs spend compute units faster.
+- **Why:** The selected GPU pool is full. The runner retries every 30 seconds, and `cllm status` shows the launch as pending.
+- **Fix:** Wait, or pick another GPU with the colab account's `gpu:` in `config.yaml`. Bigger GPUs spend compute units faster.

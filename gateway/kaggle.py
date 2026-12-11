@@ -10,7 +10,7 @@ How an account's credentials are found (first match wins):
      expected to run the kaggle CLI with that account's credentials.
 No wrapper scripts are needed with 1-4.
 """
-import subprocess, re, os, sys, shutil, tempfile, json, pathlib, threading
+import subprocess, re, os, sys, shutil, tempfile, json, pathlib
 from . import common
 
 WINDOWS = os.name == "nt"
@@ -244,66 +244,5 @@ def whoami(account):
     rc, out = run(account, "kernels", "list", "-m", "--page-size", "1", timeout=40)
     # author column gives a hint; return raw-ish
     return rc == 0, out
-
-
-def parse_duration_seconds(val):
-    """Parse Kaggle duration strings like '61661.230886.0s', '21600s', '0s' into float seconds."""
-    s = str(val or "0").strip()
-    m = re.match(r"^(\d+(?:\.\d+)?)", s)
-    return float(m.group(1)) if m else 0.0
-
-
-_KAGGLE_API_LOCK = threading.Lock()
-
-
-def fetch_account_quota(acct, cfg=None):
-    """Fetch live GPU quota usage from KaggleApi for one account.
-    Returns dict: {'ok': True, 'used_s': ..., 'used_h': ..., 'refresh_time': ..., 'tpu_used_s': ...}
-    or {'ok': False, 'error': ...}.
-    NOTE: the raw response's 'totalTimeAllowed' is constant across accounts and is NOT the weekly
-    cap (the authoritative weekly cap — 30 h for phone-verified accounts — is enforced by Kaggle's
-    own kernel-launch rejection, not reported by this endpoint)."""
-    cfg = cfg if cfg is not None else common.load_config()
-    allow = [p for p in (cfg.get("account_allow_prefixes") or []) if p]
-    acct_name = acct.get("name") if isinstance(acct, dict) else str(acct)
-    if allow and not any(str(acct_name).startswith(p) for p in allow):
-        return {"ok": False, "account": acct_name, "error": f"Account '{acct_name}' is not permitted by account_allow_prefixes={allow}"}
-    if not isinstance(acct, dict):
-        acct = account_cfg(str(acct), cfg) or {"name": str(acct)}
-    with _KAGGLE_API_LOCK:
-        base_env = os.environ.copy()
-        try:
-            kind, _ = resolve_credentials(acct)
-            if kind == "wrapper":
-                # the wrapper sets its own HOME for the CLI; in-process we would silently
-                # fall through to the global ~/.kaggle token and report another account's usage
-                return {"ok": False, "account": acct.get("name"),
-                        "error": "wrapper-only account: live quota unavailable (configure kaggle_home/kaggle_json)"}
-            env = account_env(acct)
-            os.environ.clear()
-            os.environ.update(env)
-            from kaggle.api.kaggle_api_extended import KaggleApi
-            api = KaggleApi()
-            api.authenticate()
-            res = api.quota_view()
-            d = res.to_dict() if hasattr(res, "to_dict") else res
-            gpu = d.get("gpuQuota") or {}
-            tpu = d.get("tpuQuota") or {}
-            used_s = parse_duration_seconds(gpu.get("timeUsed"))
-            total_s = parse_duration_seconds(gpu.get("totalTimeAllowed"))
-            tpu_used_s = parse_duration_seconds(tpu.get("timeUsed"))
-            refresh_time = d.get("quotaRefreshTime")
-            return {
-                "ok": True,
-                "account": acct.get("name"),
-                "used_s": used_s,
-                "used_h": round(used_s / 3600, 2),
-                "refresh_time": refresh_time,
-            }
-        except Exception as e:
-            return {"ok": False, "account": acct.get("name"), "error": str(e)}
-        finally:
-            os.environ.clear()
-            os.environ.update(base_env)
 
 

@@ -150,7 +150,7 @@ def run_forever(cfg_fn=common.load_config, log=print, stop=None, port=None):
 
 
 class Controller:
-    """Start/stop the tunnel at runtime (`cllm serve` and the panel's toggle share one instance)."""
+    """Start/stop the tunnel at runtime (`cllm serve` holds the one instance)."""
     def __init__(self):
         self._lock = threading.Lock()
         self._stop = None

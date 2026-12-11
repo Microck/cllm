@@ -22,7 +22,7 @@
 #   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
 #   - {name: colab, provider: colab, auth: adc}
 # runtime: colab|kaggle picks which accounts may launch; the others stay idle. Unset: colab when a Colab account
-# exists, else kaggle. Also switchable on the panel's Settings page.
+# exists, else kaggle.
 # runtime: kaggle
 accounts:
   - {name: kg1, user: your-kaggle-username, kaggle_json: ~/.kaggle/kaggle.json}
@@ -38,7 +38,7 @@ gateway_api_key: sk-change-me                # required from any non-local calle
 # default_image_model: sdxl-turbo           # optional: which model answers /v1/images/generations when "model" is omitted
 # default_video_model: wan2.1-i2v-14b        # same for /v1/videos/generations
 desired_pool: 0                     # how many models to keep running at all times (0 = manual).
-                                    # Set to 1+ (panel toggle) and the supervisor keeps that many up and
+                                    # Set to 1+ (or `cllm watch --size N`) and the supervisor keeps that many up and
                                     # auto-rotates them before the 12h cap — a 24/7 endpoint, hands-off.
 session_seconds: 39600              # 11h — leave headroom under the 12h hard cap
 prelaunch_lead_seconds: 1500        # pre-launch replacement 25 min before expiry (absorbs queue wait)
@@ -51,7 +51,7 @@ health_fail_limit: 3                # consecutive failures before failover
 # backends, queued accounts are hedged on the next-best account, idle backends are stopped.
 autoscale:
   enabled: true
-  min_backends: 0               # keep this many of the default model up regardless (panel: Always on)
+  min_backends: 0               # keep this many of the default model up regardless
   max_backends: 6               # most GPU kernels at once (swarm capacity across accounts)
   spare_backends: 1             # hot standby ready to absorb sub-agent bursts without cold starts
   sessions_per_backend: 2       # llama-server slots per backend
@@ -66,7 +66,6 @@ relay_port: 8080                    # the stable endpoint everything local point
 litellm_enabled: false              # OPTIONAL LiteLLM proxy (pip install 'cllm[litellm]'): off = OpenAI clients use the relay directly
 litellm_port: 4000                  # only used when litellm_enabled
 remote_enabled: false               # true: `cllm serve` keeps a public cloudflared tunnel up (downloaded on demand)
-webui_port: 3000
 
 # Optional last-resort fallback: a llama-server you run yourself on this machine. When enabled and no Kaggle
 # backend is up, requests go there instead of failing.

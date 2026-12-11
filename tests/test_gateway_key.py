@@ -26,7 +26,7 @@ def test_check_remote_requires_key_on_model_api_only():
     assert auth.check(cfg, "10.0.0.2", hdrs(x_api_key=KEY), "/v1/messages") is None   # Anthropic SDK style
     assert auth.check(cfg, "10.0.0.2", [], "/v1/models")[0] == 401
     assert auth.check(cfg, "10.0.0.2", hdrs(authorization="Bearer nope"), "/v1/models")[0] == 401
-    # panel and relay internals are never exposed remotely, even with the right key
+    # control endpoints and relay internals are never exposed remotely, even with the right key
     for p in ("/admin", "/admin/api/state", "/__relay/status", "/chat", "/"):
         assert auth.check(cfg, "10.0.0.2", hdrs(authorization=f"Bearer {KEY}"), p)[0] == 403
 

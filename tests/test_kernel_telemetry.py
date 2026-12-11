@@ -1,4 +1,4 @@
-"""Kernel resource sampler: the fields the panel's Resources tab reads, and download progress reporting."""
+"""Kernel resource sampler (served on /__cllm/telemetry and kept in crash reports), and download progress reporting."""
 import pathlib, sys, time, types
 
 import pytest

@@ -40,7 +40,7 @@ cllm init --provider colab         # --colab-gpu T4|L4|A100|H100|G4, --colab-aut
 
 ### kaggle
 
-uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. create a token at kaggle.com → settings → api → create new token, then either paste it into the panel on first run or:
+uses two T4s (2x16 GB) and Kaggle's free weekly GPU hours. create a token at kaggle.com → settings → api → create new token, then run:
 
 ```bash
 cllm init --provider kaggle --account ~/.kaggle/kaggle.json
@@ -54,18 +54,27 @@ read Kaggle's [acceptable use policy](https://www.kaggle.com/aup) first: it forb
 cllm install-service               # runs at login; or run `cllm serve` in a terminal
 ```
 
-the relay and the panel listen on `http://127.0.0.1:8080` (`relay_port` in `config.yaml` changes it). requests from this machine need no key.
+the relay listens on `http://127.0.0.1:8080` (`relay_port` in `config.yaml` changes it). requests from this machine need no key. cllm has no web interface: everything runs from the `cllm` command, and `cllm --help` lists it all.
 
 ## connect your tools
 
-open the panel's **Connect** page. it finds Claude Code, opencode, Codex CLI, Gemini CLI, Qwen Code, Cursor, Aider and Antigravity, and sets up each one it supports. every change keeps a backup, and undo puts the file back. after that:
+`cllm connect` finds Claude Code, opencode, Codex CLI, Gemini CLI, Qwen Code, Cursor, Aider and Antigravity, and shows what it can set up for each. every change keeps a backup, and `--undo` puts the file back.
+
+```bash
+cllm connect                       # list the tools on this machine and their state
+cllm connect opencode              # add the cllm provider to opencode's config
+cllm connect claude-code --mcp     # add cllm's MCP server to Claude Code (spawn subagents from it)
+cllm connect opencode --undo       # restore opencode's config from the backup
+```
+
+after that:
 
 ```bash
 claude-cllm                        # Claude Code on cllm, with the context window sized to the running model
 opencode -m cllm/cllm
 ```
 
-anything else that speaks the OpenAI API can use base URL `http://127.0.0.1:8080/v1` and model `cllm`, which means whatever model is running or the default one. to reach cllm from another device, set `gateway_api_key` and turn on the tunnel under settings → keys and tunnel.
+anything else that speaks the OpenAI API can use base URL `http://127.0.0.1:8080/v1` and model `cllm`, which means whatever model is running or the default one. to reach cllm from another device, set `gateway_api_key` and either `remote_enabled: true` in `config.yaml` or run `cllm serve --remote`.
 
 ## models
 
@@ -76,7 +85,7 @@ cllm add org/Some-Model-GGUF:Q4_K_M --default
 cllm add org/Some-Model-GGUF --dry-run       # show the pick without saving it
 ```
 
-`cllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`. the panel's models page does the same through its add from Hugging Face button. [docs/models.md](docs/models.md) covers the shipped models and image and video models.
+`cllm add` picks the quant and context for the selected GPU and warns when a model will not fit. gated repos need `hf_token` in `config.yaml`. [docs/models.md](docs/models.md) covers the shipped models and image and video models.
 
 ## runtimes
 
@@ -87,7 +96,7 @@ cllm add org/Some-Model-GGUF --dry-run       # show the pick without saving it
 | cold start | about 7 min | 8 to 20 min, longer when Kaggle queues |
 | default model | `qwen4-35b-a3b-cyber` | `qwen3.6-35b-abliterated` |
 
-only the selected runtime ever launches. switch the runtime or the Colab GPU in the panel under settings, or with `runtime:` and the colab account's `gpu:` in `config.yaml`. bigger GPUs spend compute units faster.
+only the selected runtime ever launches. switch the runtime or the Colab GPU with `runtime:` and the colab account's `gpu:` in `config.yaml`. bigger GPUs spend compute units faster.
 
 ## update and uninstall
 
@@ -113,7 +122,7 @@ run `cllm doctor`. it checks the relay, the GPU pool, context size, tool calls a
 
 ## credits
 
-cllm is a fork of [kllm](https://github.com/SANTHAN-KUMAR/kllm) by SANTHAN-KUMAR, which built the relay, the Kaggle kernel, the panel and almost everything else here. this fork adds Google Colab as a runtime, a GPU picker that sizes models to the selected GPU, and the cllm name. the [changelog](CHANGELOG.md) lists the changes.
+cllm is a fork of [kllm](https://github.com/SANTHAN-KUMAR/kllm) by SANTHAN-KUMAR, which built the relay, the Kaggle kernel and almost everything else here. this fork adds Google Colab as a runtime, a GPU picker that sizes models to the selected GPU, and the cllm name. the [changelog](CHANGELOG.md) lists the changes.
 
 ## license
 

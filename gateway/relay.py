@@ -9,20 +9,19 @@ the local llama-server so you are never hard-down. Clients never see the tunnel 
 change underneath them.
 
 llama-server already speaks OpenAI (/v1/chat/completions, /v1/models, ...) AND
-Anthropic (/v1/messages) AND serves a web UI, so this transparent proxy is itself
+Anthropic (/v1/messages), so this transparent proxy is itself
 OpenAI- and Anthropic-compatible. No per-request translation needed.
 """
-import time, json, os, sys, subprocess, pathlib, hashlib, asyncio
+import time, json, os, hashlib, asyncio
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse, JSONResponse, FileResponse, Response, RedirectResponse
-from . import common, scheduler, auth, media, vision, telemetry, media_store
+from fastapi.responses import StreamingResponse, JSONResponse, Response
+from . import common, scheduler, auth, media, vision
 
 app = FastAPI(title="cllm-relay")
 # optional gateway_api_key for non-local callers (replaces LiteLLM's master_key); see gateway/auth.py
 app.add_middleware(auth.LocalGuardMiddleware, cfg=lambda: cfg())   # CSRF / DNS rebinding guard for /admin, /mcp
 app.add_middleware(auth.GatewayKeyMiddleware, cfg=lambda: cfg())   # added last = runs first: remote callers never reach /admin
-INPROC = {"supervisor": False}   # set by `cllm serve`: supervisor loop runs inside this process
 
 # ---- backend selection -----------------------------------------------------
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -123,12 +122,10 @@ _reg = {}
 
 def _client_kind(request):
     """Who is talking to the relay, from request headers (never from the payload).
-    Buckets match the clients the Connect page sets up; anything unknown is 'API'."""
+    Buckets match the tools `cllm connect` sets up; anything unknown is 'API'."""
     if request is None:          # internal replays and tests have no caller
         return None
     h = request.headers
-    if h.get("x-cllm-agent-session"):
-        return "cllm Agents"
     ua = (h.get("user-agent") or "").lower()
     if "claude" in ua:
         return "Claude Code"
@@ -223,308 +220,59 @@ async def relay_shutdown():
     asyncio.get_running_loop().call_later(0.5, lambda: os._exit(0))
     return {"ok": True, "msg": "cllm relay is stopping"}
 
-# ---- control panel (web UI for managing the GPU pool) -------------------
-def _spawn(args):
-    """Fire-and-forget a cllm CLI command; the supervisor registers the result.
-    stdout/stderr go to logs/spawn.log so a failed launch never disappears silently."""
-    env = dict(os.environ, CLLM_ROOT=str(common.ROOT),
-               PYTHONPATH=os.pathsep.join(filter(None, [str(common.PKG_ROOT), os.environ.get("PYTHONPATH")])))
-    kw = {}
-    if os.name == "nt":                            # never flash a console window
-        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x8000000)
-        si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        kw["startupinfo"] = si
-    log_path = common.LOG_DIR / "spawn.log"
-    try:
-        logf = open(log_path, "a", encoding="utf-8")
-        logf.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(args)} =====\n")
-        logf.flush()
-    except OSError:
-        logf = None
-    try:
-        subprocess.Popen([sys.executable, "-m", "gateway.cli", *args], start_new_session=True, env=env,
-                         stdout=logf if logf is not None else subprocess.DEVNULL,
-                         stderr=subprocess.STDOUT if logf is not None else subprocess.DEVNULL, **kw)
-    finally:
-        if logf is not None:
-            try:
-                logf.close()
-            except OSError:
-                pass
-
-def _litellm_on(c=None):
-    """LiteLLM is an optional extra: only touched when `litellm_enabled: true`."""
-    return bool((c or cfg()).get("litellm_enabled"))
-
-def _refresh_litellm():
-    """Regenerate LiteLLM's model list and restart it (no-op unless litellm_enabled)."""
-    if not _litellm_on():
-        return
-    from . import litellm_cfg
-    litellm_cfg.generate()
-    subprocess.run(["systemctl", "--user", "restart", "cllm-litellm"], timeout=30)
-
-UI_DIR = (pathlib.Path(__file__).parent / "ui").resolve()
-UI_TYPES = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml",
-            ".html": "text/html", ".txt": "text/plain"}
-
-def _ui_file(f, media_type, cache):
-    # read whole, then answer: FileResponse declares the size from stat(), and on the NTFS/fuse volume a file edited
-    # a moment ago can stat at its old size and read at its new one ("Too much data for declared Content-Length")
-    return Response(f.read_bytes(), media_type=media_type, headers={"Cache-Control": cache})
-
-def _ui_index():
-    # no-store on the shell: a new cllm version is picked up on the next reload; assets are revalidated
-    return _ui_file(UI_DIR / "index.html", "text/html", "no-store")
-
-@app.get("/admin")
-async def admin_page():
-    return _ui_index()
-
 @app.get("/")
-async def root(request: Request):
-    """A browser opening http://127.0.0.1:8080 lands on the panel; API clients get a short JSON pointer."""
-    if "text/html" in request.headers.get("accept", ""):
-        return RedirectResponse("/admin", status_code=307)
-    return JSONResponse({"name": "cllm", "panel": "/admin", "openai_api": "/v1", "anthropic_api": "/v1/messages"})
-
-@app.get("/chat")
-async def chat_page():
-    """The same panel, opened on Chat with the sidebar hidden (app.js reads the path)."""
-    return _ui_index()
-
-@app.get("/admin/ui/{path:path}")
-async def admin_ui_file(path: str):
-    f = (UI_DIR / path).resolve()
-    if UI_DIR not in f.parents or not f.is_file() or f.suffix not in UI_TYPES:
-        return JSONResponse({"ok": False, "msg": "not found"}, status_code=404)
-    return _ui_file(f, UI_TYPES[f.suffix], "no-cache")
-
-@app.get("/admin/api/requests")
-async def admin_requests(n: int = 30):
-    """Most recent model requests (newest first) from logs/requests.jsonl."""
-    try:
-        with open(REQ_LOG, "rb") as f:
-            f.seek(0, 2); f.seek(max(0, f.tell() - 200_000))
-            lines = f.read().decode(errors="ignore").splitlines()[1:]
-    except FileNotFoundError:
-        lines = []
-    out = []
-    for line in reversed(lines):
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            continue
-        if len(out) >= n:
-            break
-    return {"requests": out}
-
-@app.get("/admin/api/backup")
-async def admin_backup():
-    """Download the whole cllm setup (config + model registry) as one JSON to restore later."""
-    return {
-        "config": common.CONFIG_FILE.read_text(encoding="utf-8"),
-        "models": common.MODELS_FILE.read_text(encoding="utf-8"),
-        "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
+async def root():
+    """A short JSON pointer for anything that opens the bare relay address."""
+    return {"name": "cllm", "openai_api": "/v1", "anthropic_api": "/v1/messages", "mcp": "/mcp"}
 
 @app.get("/admin/api/state")
 async def admin_state():
-    from . import orchestrator as orch
-    cfg = cfg_fresh(); s = common.read_state()
-    models = common.load_models()
-    pool = []
-    for b in s.get("backends", []):
-        account = b["account"]
-        started = b.get("started", 0)
-        # an account with a live quota-exhausted flag has no usable quota regardless of what state.json shows
-        acct_state = (s.get("accounts") or {}).get(account) or {}
-        exhausted_until = acct_state.get("quota_exhausted_until")
-        if exhausted_until and exhausted_until > time.time():
-            left = 0
-        else:
-            left = int((started + b.get("session_seconds", 0) - time.time()) // 60)
-        pool.append({"account": account, "user": b.get("user"), "model_key": b.get("model_key"),
-                     "url": b.get("url"), "healthy": (s.get("health") or {}).get(account, {}).get("ok", True),
-                     "mins_left": left, "ctx": b.get("ctx"),
-                     "up_min": int((time.time() - (b.get("ready_at") or b.get("started", time.time()))) // 60),
-                     "replaced_by": b.get("replaced_by"), "rpm": ROUTER.rpm("kaggle:" + account),
-                     "res": telemetry.HUB.summary(account)})
-    # surface the real build stage per pending account from ntfy (cached; the panel polls /state
-    # every few seconds and ntfy can be slow, so never block on it)
-    # kernel progress as last observed by the supervisor (it reads the gist; the panel never does)
-    stage_map = {a: {"event": p.get("phase"), "note": p.get("note")} for a, p in s.get("pending", {}).items()}
-    STAGE_TEXT = {"boot": "starting on Kaggle", "binary": "preparing llama.cpp",
-                  "building": "compiling llama.cpp (one-time)", "downloading": "downloading model",
-                  "serving": "loading model", "ready": "ready", "error": "error", "crash": "error",
-                  "alive": "running", "stopping": "stopping", "expiring": "session ending"}
-    pending = []
-    for a, p in s.get("pending", {}).items():
-        ev = stage_map.get(a, {})
-        evt = ev.get("event")
-        stage = STAGE_TEXT.get(evt, p.get("status", "launching"))
-        if evt == "building" and ev.get("stage"):
-            stage = {"deps": "installing build tools", "cuda_stub": "configuring CUDA",
-                     "compile": "compiling llama.cpp (one-time, ~15 min)"}.get(ev["stage"], stage)
-        pending.append({"account": a, "model_key": p.get("model_key"),
-                        "stage": stage, "failed": evt in ("error", "crash"),
-                        "detail": (ev.get("err") or ev.get("note") or "")[:140],
-                        "age_min": int((time.time() - p.get("started", 0)) // 60)})
-    busy = {b["account"] for b in s["backends"]} | set(s.get("pending", {}).keys())
-    lan_ip = _lan_ip()
-    try:
-        remote = json.loads((common.ROOT / "state" / "remote.json").read_text(encoding="utf-8")).get("url")
-    except Exception:
-        remote = None
-    lport = cfg.get("litellm_port", 4000) if _litellm_on(cfg) else cfg.get("relay_port", 8080)
+    """The pool and the model registry. claude-cllm, bin/claude-wrapper.sh and the spawner read it to pick a
+    model and size the context window (claude_launcher.pick_model)."""
+    s = common.read_state()
+    now = time.time()
     return {
-        "remote_url": remote,
-        "relay_base": f"http://127.0.0.1:{cfg.get('relay_port', 8080)}",
-        "default_model": cfg["default_model"],
-        "api_key": cfg.get("gateway_api_key", "sk-cllm-local"),
-        "endpoints": {
-            # OpenAI clients talk to the relay directly; LiteLLM (:litellm_port) only if enabled
-            "openai_base": f"http://127.0.0.1:{lport}/v1",
-            "openai_base_lan": f"http://{lan_ip}:{lport}/v1",
-            "chat_ui": f"http://localhost:{cfg.get('webui_port',3000)}",
-            "usage_ui": f"http://127.0.0.1:{lport}/ui" if _litellm_on(cfg) else None,
-        },
-        "desired_pool": cfg.get("desired_pool", 0),
-        "autoscale": scheduler.settings(cfg),
-        "scheduler_log": ((s.get("scheduler") or {}).get("log") or [])[-12:],
-        "demand": (await relay_demand()),
-        "accounts": [{"name": a["name"], "user": a.get("user"), "provider": common.account_provider(a["name"], cfg),
-                      "busy": a["name"] in busy,
-                      "stats": (s.get("accounts") or {}).get(a["name"], {}),
-                      "quota_used_h": round(common.quota_used(a["name"], s) / 3600, 1),
-                      # Colab bills compute units, not Kaggle's weekly hours: no limit to show
-                      "quota_limit_h": round(common.quota_total(a["name"], s) / 3600, 1)
-                      if common.kaggle_metered(a["name"], cfg) else None} for a in cfg["accounts"]],
-        "models": [{"key": k, "hf": m.get("hf", ""), "quant": m.get("quant"), "vram_gb": m.get("vram_gb"),
-                    "ctx": m.get("ctx"), "desc": m.get("desc", ""), "tags": m.get("tags", []),
-                    "kind": media.kind(m), "runtime": media.runtime(m)}
-                   for k, m in models.items()],
-        "pool": pool, "pending": pending,
-        "supervisor": INPROC["supervisor"] or _svc_active("cllm-supervisor"),
+        "default_model": cfg().get("default_model"),
+        "pool": [{"account": b["account"], "model_key": b.get("model_key"), "ctx": b.get("ctx"),
+                  "healthy": (s.get("health") or {}).get(b["account"], {}).get("ok", True),
+                  "mins_left": int((b.get("started", 0) + b.get("session_seconds", 0) - now) // 60)}
+                 for b in s.get("backends", [])],
+        "pending": [{"account": a, "model_key": p.get("model_key"), "status": p.get("status")}
+                    for a, p in (s.get("pending") or {}).items()],
+        "models": [{"key": k, "hf": m.get("hf", ""), "ctx": m.get("ctx"), "kind": media.kind(m),
+                    "runtime": media.runtime(m)} for k, m in common.load_models().items()],
     }
 
-def cfg_fresh():
-    _cfg["mtime"] = 0
-    return cfg()
-
-_SVC_CACHE = {}   # unit -> (checked_at, active): the panel polls every 3 s; one systemctl fork per 15 s is plenty
-
-def _svc_active(unit):
-    hit = _SVC_CACHE.get(unit)
-    if hit and time.time() - hit[0] < 15:
-        return hit[1]
+# ---- request log rotation ------------------------------------------------------
+def _rotate_req_log(max_bytes=50 * 1024 * 1024, keep=3):
+    """requests.jsonl -> .1 -> .2 -> .3 (the oldest is dropped) once it exceeds max_bytes. Every record opens the
+    file in append mode, so renaming it is safe: the next record starts a fresh file. Returns True when it rotated."""
+    path = str(REQ_LOG)
     try:
-        on = subprocess.run(["systemctl", "--user", "is-active", unit], timeout=5,
-                            capture_output=True, text=True).stdout.strip() == "active"
-    except Exception:
-        on = False
-    _SVC_CACHE[unit] = (time.time(), on)
-    return on
+        if os.path.getsize(path) <= max_bytes:
+            return False
+    except OSError:
+        return False
+    for i in range(keep, 0, -1):
+        src = path if i == 1 else f"{path}.{i - 1}"
+        if os.path.exists(src):
+            os.replace(src, f"{path}.{i}")
+    return True
 
-_LAN = {"ip": None, "at": 0}
-
-def _lan_ip():
-    if not _LAN["ip"] or time.time() - _LAN["at"] > 300:
-        import socket
+async def _rotate_loop():
+    while True:
         try:
-            _LAN["ip"] = socket.gethostbyname(socket.gethostname())
-        except Exception:
-            _LAN["ip"] = "127.0.0.1"
-        _LAN["at"] = time.time()
-    return _LAN["ip"]
+            await asyncio.to_thread(_rotate_req_log)
+        except OSError as e:
+            print("request log rotation failed:", repr(e), flush=True)
+        await asyncio.sleep(60)
 
-@app.post("/admin/api/cache")
-async def admin_cache(request: Request):
-    """Pre-build llama.cpp on an account (one-time) so future launches there are fast."""
-    body = await request.json() if await request.body() else {}
-    args = ["cache"] + ([body["account"]] if body.get("account") else ["--all"])
-    _spawn(args)
-    return {"ok": True, "msg": f"caching {body.get('account') or 'all accounts'} (~15 min each; runs in background)"}
-
-def _set_config_value(key, value):
-    common.set_config_value(key, value)
-    _cfg["mtime"] = 0  # force reload
-
-@app.post("/admin/api/turn-off")
-async def admin_turn_off(request: Request):
-    _set_config_value("desired_pool", 0)
-    _spawn(["down"])
-    return {"ok": True, "msg": "turning off — all backends stopping"}
-
-@app.post("/admin/api/keep")
-async def admin_keep(request: Request):
-    """Set how many models to keep running at all times (0 = manual). The supervisor
-    maintains this and auto-rotates before the 12h cap — a hands-off 24/7 endpoint."""
-    body = await request.json()
-    n = max(0, int(body.get("size", 0)))
-    _set_config_value("desired_pool", n)
-    return {"ok": True, "msg": f"always-on set to {n} model(s)" if n else "always-on off (manual)"}
-
-@app.post("/admin/api/autoscale")
-async def admin_autoscale(request: Request):
-    body = await request.json()
-    if "enabled" in body:
-        common.set_section_value("autoscale", "enabled", "true" if body["enabled"] else "false")
-    if body.get("max_backends"):
-        common.set_section_value("autoscale", "max_backends", int(body["max_backends"]))
-    _cfg["mtime"] = 0
-    s = scheduler.settings(cfg())
-    return {"ok": True, "msg": ("autoscale on: models start when you use them and stop when idle"
-                                if s["enabled"] else "autoscale off: start and stop models yourself")}
-
-@app.post("/admin/api/add-model")
-async def admin_add_model(request: Request):
-    body = await request.json()
-    key = (body.get("key") or "").strip()
-    hf = (body.get("hf") or "").strip()
-    quant = (body.get("quant") or "Q4_K_M").strip()
-    if not key or not hf:
-        return JSONResponse({"ok": False, "msg": "need a name and a HuggingFace GGUF repo"}, status_code=400)
-    models = common.load_models()
-    if key in models:
-        return JSONResponse({"ok": False, "msg": f"'{key}' already exists"}, status_code=400)
-    ctx = int(body.get("ctx") or 32768)
-    vram = body.get("vram_gb") or "null"          # a bare "?" is not valid YAML and broke models.yaml
-    warn = ""
-    try:
-        hw_label, hw_vram, _ = common.hardware(cfg())
-        if float(vram) > hw_vram - 2:
-            warn = f" (warning: ~{vram}GB may not fit {hw_label}'s {hw_vram:g}GB: use a smaller quant or an MoE)"
-    except (TypeError, ValueError):
-        pass
-    desc = (body.get("desc") or "").replace("\n", " ")
-    args_line = body.get("args") or '["--temp", "0.3", "--top-p", "0.9"]'
-    block = (f"\n  {key}:\n    hf: {hf}\n    quant: {quant}\n    vram_gb: {vram}\n"
-             f"    ctx: {ctx}\n    args: {args_line}\n    desc: {json.dumps(desc)}\n")
-    with open(common.MODELS_FILE, "a", encoding="utf-8") as f:
-        f.write(block)
-    # refresh LiteLLM's advertised model list (only when the optional LiteLLM proxy is enabled)
-    try:
-        _refresh_litellm()
-    except Exception as e:
-        return {"ok": True, "msg": f"added '{key}', but LiteLLM refresh failed ({e}); restart it manually."}
-    return {"ok": True, "msg": f"added '{key}'.{warn} Launch it from the pool below."}
-
-from . import admin_models          # "Add a model" (inspect a HF repo, append to models.yaml)
-app.include_router(admin_models.make_router(lambda: _refresh_litellm()))   # before the catch-all proxy route
-from . import admin_api             # control-center API (metrics, sessions, accounts, models, config, logs)
-app.include_router(admin_api.make_router(sys.modules[__name__]))
 from . import hub as swarm_hub      # cllm-hub packet switch for distributed MoE pipeline
 app.include_router(swarm_hub.router)
 from . import spawner               # Cross-Harness Subagent Spawner (/admin/api/subagents/...)
 app.include_router(spawner.router)
 from . import mcp_server            # Universal Model Context Protocol Bridge (/mcp, /__bridge/mcp)
 app.include_router(mcp_server.router)
-from .agents import api as agents_api   # cllm Agents (/admin/api/agents/...)
-app.include_router(agents_api.make_router(sys.modules[__name__]))
-from . import chat_ui                                         # llama.cpp web UI on /chat-ui/ (vendored)
-app.include_router(chat_ui.make_router(sys.modules[__name__]))
 
 # ---- non-streaming requests over a streaming upstream ------------------------
 # The cloudflare tunnel aborts a response that takes > 120 s (HTTP 524), and llama-server
@@ -848,8 +596,6 @@ class _Meter:
                  ttft_s=round(self.ttft, 2) if self.ttft is not None else None)
         if "prompt" in r and "new_in" not in r:
             r["new_in"] = r["prompt"] - r.get("cached_in", 0)
-        if self.ttft is not None:
-            ROUTER.ttft_recent.append((time.time(), self.ttft))
         try:
             with open(REQ_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps(r) + "\n")
@@ -924,7 +670,7 @@ def _release_session_gate(key):
         for k in [k for k, v in _session_gates.items() if not v["held"]][:256]:
             _session_gates.pop(k, None)
 
-LOCAL_ONLY_ROOTS = {"admin", "mcp", "__bridge", "__relay", "__cllm", "chat-ui"}
+LOCAL_ONLY_ROOTS = {"admin", "mcp", "__bridge", "__relay", "__cllm"}
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
 async def proxy(path: str, request: Request):
@@ -1563,9 +1309,9 @@ async def _proxy(path: str, request: Request):
             cands = [c for c in cands if c[0] == "kaggle:" + pin]
         cands = cands or _local()
         if not cands:
-            return JSONResponse({"error": {"message": "cllm: no model is running yet. Open the panel at "
-                                                      f"{common.relay_base(cfg())}/admin to add a Kaggle account or "
-                                                      "launch a model.", "type": "no_backend"}}, status_code=503)
+            return JSONResponse({"error": {"message": "cllm: no model is running yet. Run `cllm up` to launch one "
+                                                      "(or `cllm init` to set up a Colab or Kaggle account first).",
+                                           "type": "no_backend"}}, status_code=503)
         label, resp = await _open(cands, request, body, path, None, admit=False)
         if label is None:
             return JSONResponse({"error": {"message": f"cllm: unreachable ({'; '.join(resp)})", "type": "all_down"}},
@@ -1575,7 +1321,7 @@ async def _proxy(path: str, request: Request):
                                           "x-cllm-backend": label},
                                  media_type=resp.headers.get("content-type"))
 
-    session = ROUTER.touch_session(affinity, model, len(body), client=_client_kind(request))
+    session = ROUTER.touch_session(affinity, model, len(body))
     if session is not None:
         session["est_tokens"] = int(len(body) / 3.2)     # conservative bytes->tokens (JSON-escaped code ~3.4-3.7)
     if session is not None and (pin or request.headers.get("x-cllm-probe")):
@@ -1590,16 +1336,15 @@ async def _proxy(path: str, request: Request):
     cands, held = _admit(model, session, pin, 0)
     if held is None and not cands and not _local() and not _usable_accounts():
         # nothing can ever start: answer now instead of holding the request until the autoscale wait expires
-        return JSONResponse({"error": {"message": "cllm: no Kaggle account is set up, so no model can start. Add your "
-                                                  f"Kaggle token in the panel: {common.relay_base(cfg())}/admin",
+        return JSONResponse({"error": {"message": "cllm: no GPU account is set up, so no model can start. Run "
+                                                  "`cllm init` (Colab or Kaggle) or `cllm account add <KAGGLE_API_TOKEN>`.",
                                        "type": "no_account"}}, status_code=503)
     if held is None and not cands and not sset["enabled"]:
         cands = _local()                     # manual mode, nothing running: local fallback
         held = None
         if not cands:
-            return JSONResponse({"error": {"message": f"cllm: nothing is serving '{model}'. Launch it from the panel "
-                                                      f"({common.relay_base(cfg())}/admin), run `cllm up --model {model}`,"
-                                                      " or enable autoscale.", "type": "no_backend"}}, status_code=503)
+            return JSONResponse({"error": {"message": f"cllm: nothing is serving '{model}'. Run `cllm up --model {model}`"
+                                                      " or `cllm autoscale on`.", "type": "no_backend"}}, status_code=503)
         label, resp = await _open(cands, request, send_body, path, session)
     elif held is None:
         # no free slot (or no backend yet): wait in the relay, never in a tunnel
@@ -2170,55 +1915,10 @@ async def _handoff_loop():
             pass
         await asyncio.sleep(10)
 
-def _backfill_router_from_log(window=3600):
-    """Rebuild the in-memory traffic trackers from logs/requests.jsonl so the fleet's traffic
-    card and per-client tiles survive a relay restart (the per-backend recent deques are
-    otherwise empty until new requests arrive)."""
-    import collections as _c
-    try:
-        cut = time.time() - window
-        with open(REQ_LOG, "rb") as f:
-            f.seek(0, 2)
-            pos = f.tell()
-            buf = b""
-            while pos > 0:
-                read = min(65536, pos)
-                pos -= read
-                f.seek(pos)
-                buf = f.read(read) + buf
-                if buf.count(b"\n") > 4000 or pos == 0:
-                    break
-        kept = []
-        for raw in buf.splitlines():
-            try:
-                rec = json.loads(raw)
-            except ValueError:
-                continue
-            ts = rec.get("ts") or 0
-            if ts >= cut:
-                kept.append(rec)
-        kept.sort(key=lambda r: r.get("ts") or 0)
-        for rec in kept:
-            ts = rec["ts"]
-            be = rec.get("backend")
-            if be:
-                q = ROUTER.recent.get(be)
-                if q is None:
-                    q = ROUTER.recent[be] = _c.deque(maxlen=4000)
-                q.append(ts)
-            c = rec.get("client")
-            if c:
-                ROUTER.client_recent.append((ts, c))
-            t = rec.get("ttft_s")
-            if t is not None:
-                ROUTER.ttft_recent.append((ts, t))
-    except OSError:
-        pass
-
 @app.on_event("startup")
 async def _start_handoff():
     _load_sessions()
-    _backfill_router_from_log()
+    asyncio.ensure_future(_rotate_loop())
     asyncio.ensure_future(_handoff_loop())
     asyncio.ensure_future(_kv_poll_loop())
 
@@ -2302,21 +2002,10 @@ async def _media_open(cands, request, body, path, held):
         return label, resp
     return None, errors
 
-async def _media_pump(resp, label, rec, t0, payload=None):
-    # keep a copy of a successful response so the Image and Video pages can list past outputs (media_store)
-    keep = [] if resp.status_code == 200 and not resp.headers.get("content-encoding") else None
-    kept = 0
-    complete = False
+async def _media_pump(resp, label, rec, t0):
     try:
         async for chunk in resp.aiter_raw():
-            if keep is not None:
-                kept += len(chunk)
-                if kept > media_store.MAX_CAPTURE:
-                    keep = None
-                else:
-                    keep.append(chunk)
             yield chunk
-        complete = True
     finally:
         await resp.aclose()
         ROUTER.end(label)
@@ -2326,17 +2015,6 @@ async def _media_pump(resp, label, rec, t0, payload=None):
                 f.write(json.dumps(rec) + "\n")
         except OSError:
             pass
-        if keep and complete:
-            body = b"".join(keep)
-            max_mb = cfg().get("media_max_mb", 2048)
-            asyncio.get_running_loop().run_in_executor(
-                None, lambda: _save_media(rec.get("kind"), payload, body, rec.get("model"), label, max_mb))
-
-def _save_media(kind, payload, body, model, label, max_mb):
-    try:
-        media_store.save(kind, payload, body, model=model, backend=label, max_mb=max_mb)
-    except Exception as e:
-        print(f"[RELAY] could not store {kind} output: {e!r}", flush=True)
 
 async def _proxy_media(path: str, request: Request):
     t_arrive = time.time()
@@ -2366,10 +2044,9 @@ async def _proxy_media(path: str, request: Request):
     if label is None:
         return _media_error(502, f"cllm: all backends unreachable ({'; '.join(resp)}).", "all_down")
     Rclient = _client_kind(request)
-    ROUTER.note_client(Rclient)
     headers = {k: v for k, v in resp.headers.items() if k.lower() not in HOP_BY_HOP}
     headers["x-cllm-backend"] = label
     rec = {"ts": int(t_arrive), "backend": label, "path": "/" + path, "model": model,
            "kind": media.MEDIA_PATHS[path], "client": Rclient}
-    return StreamingResponse(_media_pump(resp, label, rec, t_arrive, payload), status_code=resp.status_code, headers=headers,
+    return StreamingResponse(_media_pump(resp, label, rec, t_arrive), status_code=resp.status_code, headers=headers,
                              media_type=resp.headers.get("content-type", "application/json"))

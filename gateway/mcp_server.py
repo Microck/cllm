@@ -147,80 +147,6 @@ MCP_TOOLS = [
 ]
 
 
-# Session tools for the lead of a cllm Agents session. Listed only when this server runs inside a session
-# (CLLM_AGENT_SESSION and CLLM_AGENT_WORKER are set in its environment by the agents runtime); each call is
-# forwarded to the relay, which owns the session (POST /admin/api/agents/tools/<name>).
-AGENT_TOOLS = [
-    {"name": "post_plan", "description": "Publish or replace the session plan shown to the human.",
-     "inputSchema": {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array", "items": {
-         "type": "object", "required": ["text"], "properties": {"text": {"type": "string"},
-                                                              "owner": {"type": "string", "description": "worker id"},
-                                                              "files": {"type": "array", "items": {"type": "string"}}}}}}}},
-    {"name": "spawn_worker", "description": "Start a worker on one part of the goal, in the session's worktree. "
-                                            "Workers may use different harnesses. For a model on the cllm pool use "
-                                            "harness opencode and model cllm/<key> (see list_models).",
-     "inputSchema": {"type": "object", "required": ["objective"], "properties": {
-         "objective": {"type": "string"}, "harness": {"type": "string", "description": "opencode, agy, claude-code, claude-cllm or codex"},
-         "model": {"type": "string", "description": "harness model id, or cllm/<key> for a cllm pool model"},
-         "may_edit": {"type": "array", "items": {"type": "string"}},
-         "must_not_touch": {"type": "array", "items": {"type": "string"}},
-         "report_when": {"type": "array", "items": {"type": "string"}}}}},
-    {"name": "message_worker", "description": "Send a worker a message: next_turn queues it, interrupt stops its current turn.",
-     "inputSchema": {"type": "object", "required": ["to", "text"], "properties": {
-         "to": {"type": "string", "description": "worker id such as W1, or all"}, "text": {"type": "string"},
-         "mode": {"type": "string", "enum": ["next_turn", "interrupt"]}}}},
-    {"name": "get_session", "description": "Session status, plan, and each worker's status and last message.",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "list_models", "description": "Chat models on the human's cllm pool, serving ones first.",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "stop_worker", "description": "Stop a worker that has finished or gone off track.",
-     "inputSchema": {"type": "object", "required": ["to"], "properties": {"to": {"type": "string", "description": "worker id such as W2"}}}},
-    {"name": "request_approval", "description": "Ask the human to approve a step. Returns an approval id at once.",
-     "inputSchema": {"type": "object", "required": ["summary"], "properties": {"summary": {"type": "string"}}}},
-    {"name": "decide_approval", "description": "Accept or reject an approval the human handed to you.",
-     "inputSchema": {"type": "object", "required": ["id", "decision"], "properties": {
-         "id": {"type": "string"}, "decision": {"type": "string", "enum": ["accept", "reject"]}}}},
-    {"name": "finish_session", "description": "End the session with a summary once the goal is met.",
-     "inputSchema": {"type": "object", "properties": {"summary": {"type": "string"}}}},
-]
-AGENT_TOOL_NAMES = {t["name"] for t in AGENT_TOOLS}
-
-
-def _agent_context():
-    import os
-    sid, wid = os.environ.get("CLLM_AGENT_SESSION"), os.environ.get("CLLM_AGENT_WORKER")
-    return (sid, wid, os.environ.get("CLLM_RELAY") or "http://127.0.0.1:8080") if sid and wid else None
-
-
-PEER_TOOL_NAMES = {"get_session", "message_worker", "list_models"}
-
-
-def _session_tools():
-    """The lead sees every session tool; a worker sees the peer tools only."""
-    import os
-    if os.environ.get("CLLM_AGENT_ROLE", "lead") == "lead":
-        return AGENT_TOOLS
-    return [t for t in AGENT_TOOLS if t["name"] in PEER_TOOL_NAMES]
-
-
-def _call_agent_tool(name, args):
-    import urllib.request, urllib.error
-    sid, wid, relay = _agent_context()
-    req = urllib.request.Request(f"{relay.rstrip('/')}/admin/api/agents/tools/{name}",
-                                 data=json.dumps({"session": sid, "worker": wid, "args": args}).encode(),
-                                 headers={"Content-Type": "application/json", "X-Cllm-Panel": "1"})
-    try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return False, json.loads(r.read().decode()).get("result")
-    except urllib.error.HTTPError as e:
-        try:
-            return True, json.loads(e.read().decode()).get("msg") or str(e)
-        except ValueError:
-            return True, str(e)
-    except Exception as e:
-        return True, f"cllm relay unreachable: {e}"
-
-
 class MCPServer:
     """Core Model Context Protocol message dispatcher."""
 
@@ -285,19 +211,13 @@ class MCPServer:
             "jsonrpc": "2.0",
             "id": msg_id,
             "result": {
-                "tools": MCP_TOOLS + (_session_tools() if _agent_context() else []),
+                "tools": MCP_TOOLS,
             },
         }
 
     async def _handle_tool_call(self, msg_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
         tool_name = params.get("name")
         args = params.get("arguments") or {}
-
-        if tool_name in AGENT_TOOL_NAMES and _agent_context():
-            is_err, res = await asyncio.to_thread(_call_agent_tool, tool_name, args)
-            return {"jsonrpc": "2.0", "id": msg_id, "result": {
-                "content": [{"type": "text", "text": res if isinstance(res, str) else json.dumps(res, indent=2)}],
-                "isError": is_err}}
 
         if tool_name == "spawn_harness_subagent":
             try:

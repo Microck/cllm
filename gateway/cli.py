@@ -1,5 +1,5 @@
 """cllm command-line interface."""
-import json, os, sys, time, argparse, shutil, urllib.request
+import json, os, sys, time, argparse, shutil
 from . import common, orchestrator as orch, kaggle, media
 
 def _age(ts):
@@ -100,24 +100,6 @@ def _has_accounts():
         return False
 
 
-def _gui_error(msg):
-    """Started from the desktop icon there is no terminal to print to: show a message box instead."""
-    if sys.stdout is not None and getattr(sys.stdout, "isatty", lambda: False)():
-        return
-    try:
-        if os.name == "nt":
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, msg, "cllm", 0x10)
-        elif sys.platform == "darwin":
-            import subprocess
-            subprocess.run(["osascript", "-e", f'display alert "cllm" message "{msg}"'], capture_output=True)
-        elif shutil.which("notify-send"):
-            import subprocess
-            subprocess.run(["notify-send", "cllm", msg], capture_output=True)
-    except Exception:
-        pass
-
-
 def cmd_stop(args):
     """`cllm stop`: stop the local relay (GPU backends keep running; `cllm down` stops those)."""
     from . import uninstall
@@ -152,34 +134,23 @@ def cmd_uninstall(args):
     sys.exit(1 if failed else 0)
 
 
-def cmd_shortcut(args):
-    """`cllm shortcut`: a desktop / start-menu icon that starts cllm and opens the panel."""
-    from . import shortcut
+def cmd_connect(args):
+    """`cllm connect [tool] [--mcp] [--undo]`: point a tool at cllm (or undo it). No tool: list tools and their state."""
+    from . import connect
+    if not args.tool:
+        for r in connect.detect():
+            note = (r["version"] or "") if r["installed"] else "not installed"
+            print(f"{r['id']:12s} {r['name']}" + (f"  ({note})" if note else ""))
+            for o in r["options"]:
+                print(f"    {o['what']:7s} {o['state']:11s} {o['detail']}")
+        print("\nset up:  cllm connect <tool> [--mcp]      undo:  cllm connect <tool> [--mcp] --undo")
+        return
+    what = "mcp" if args.mcp else "models"
     try:
-        done = shortcut.remove() if args.remove else shortcut.create()
-    except Exception as e:
-        print(f"cllm: could not {'remove' if args.remove else 'create'} the shortcut: {e}"); sys.exit(1)
-    if not done:
-        print("cllm: no cllm shortcut found" if args.remove else "cllm: nothing was created")
-    elif not args.remove:
-        print("cllm: click the cllm icon to start cllm and open the panel. Remove it with: cllm shortcut --remove")
-
-
-def cmd_open(args):
-    """`cllm` / `cllm setup`: make sure the relay runs, then open the panel (the welcome wizard on a first run)."""
-    import webbrowser
-    if not common.ensure_serve(wait_seconds=45, log=print):
-        msg = f"cllm could not start its relay. Details are in {common.ROOT / 'logs' / 'serve.log'}"
-        print("cllm:", msg)
-        _gui_error(msg)
-        sys.exit(1)
-    url = common.relay_base() + "/admin" + ("" if _has_accounts() else "#welcome")
-    print(f"cllm panel: {url}" + ("" if _has_accounts() else "   (first run: choose Colab or Kaggle there)"))
-    if not getattr(args, "no_browser", False):
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+        msg = connect.undo(args.tool, what) if args.undo else connect.setup(args.tool, what, common.relay_base())
+    except connect.SetupError as e:
+        print("cllm:", e); sys.exit(1)
+    print(msg)
 
 
 def cmd_update(args):
@@ -203,8 +174,9 @@ def cmd_update(args):
 
 def cmd_up(args):
     if not _has_accounts():
-        print("cllm: no runtime account yet. Opening setup to choose Colab or Kaggle...")
-        return cmd_open(args)
+        print("cllm: no runtime account yet. Run `cllm init` to choose Colab or Kaggle, "
+              "or `cllm account add <KAGGLE_API_TOKEN>`.")
+        sys.exit(1)
     orch.launch(model_key=args.model, account=args.account,
                 session_seconds=args.session, wait=not args.no_wait)
 
@@ -359,40 +331,6 @@ def cmd_ensure_serve(args):
     sys.exit(0 if ok else 1)
 
 
-def should_open_browser(args, env=None, isatty=None, platform=None):
-    """Open the panel when a person runs `cllm serve` in a terminal on a machine with a screen. Never for the
-    background service or `ensure-serve` (no terminal), over SSH, on headless Linux, or with --no-browser /
-    CLLM_NO_BROWSER=1."""
-    env = os.environ if env is None else env
-    platform = sys.platform if platform is None else platform
-    if getattr(args, "no_browser", False) or env.get("CLLM_NO_BROWSER") == "1":
-        return False
-    tty = bool(sys.stdout and sys.stdout.isatty()) if isatty is None else isatty
-    if not tty or env.get("SSH_CONNECTION") or env.get("SSH_TTY"):
-        return False
-    if platform.startswith("linux") and not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
-        return False
-    return True
-
-
-def _open_when_up(url, port, wait_s=30):
-    """Wait until the relay answers, then open the panel in the default browser."""
-    import webbrowser
-    deadline = time.time() + wait_s
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__relay/health", timeout=2):
-                break
-        except Exception:
-            time.sleep(0.5)
-    else:
-        return
-    try:
-        webbrowser.open(url)
-    except Exception:
-        pass
-
-
 def cmd_serve(args):
     """One process: the relay (HTTP) plus the supervisor loop (thread) and, if enabled, the tunnel."""
     from . import banner
@@ -408,23 +346,17 @@ def cmd_serve(args):
         else:
             from .supervisor import supervise, _log
             def sup():
-                relay.INPROC["supervisor"] = True
                 try:
                     supervise()
                 except BaseException as e:               # never take the relay down with it
                     _log("supervisor stopped:", repr(e))
-                finally:
-                    relay.INPROC["supervisor"] = False
             threading.Thread(target=sup, name="supervisor", daemon=True).start()
     if args.remote or cfg.get("remote_enabled"):
         from . import tunnel
         tunnel.CTL.start(log=lambda *a: print(*a, flush=True))
     print(f"cllm serve: relay on http://{cfg['relay_host']}:{cfg['relay_port']}  root={common.ROOT}", flush=True)
-    panel = f"http://127.0.0.1:{cfg['relay_port']}/admin" + ("" if cfg.get("accounts") else "#welcome")
-    print(f"cllm serve: panel at {panel}"
-          + ("" if cfg.get("accounts") else "  (first run: choose Colab or Kaggle there)"), flush=True)
-    if should_open_browser(args):
-        threading.Thread(target=_open_when_up, args=(panel, cfg["relay_port"]), name="open-panel", daemon=True).start()
+    if not cfg.get("accounts"):
+        print("cllm serve: no GPU account yet: run `cllm init` (Colab or Kaggle) or `cllm account add <token>`", flush=True)
     uvicorn.run(relay.app, host=cfg["relay_host"], port=cfg["relay_port"], log_level="info", access_log=False,
                 timeout_graceful_shutdown=5)   # do not hold a restart hostage to multi-minute LLM streams (clients retry)
 
@@ -593,7 +525,7 @@ def cmd_doctor(args):
         check("relay", False, str(e), "cllm serve   (or: cllm install-service)"); return
     s = common.read_state()
     if not s["backends"]:
-        check("pool", False, "no backend", "cllm up   (or turn on always-on in the panel)"); return
+        check("pool", False, "no backend", "cllm up   (or: cllm autoscale on)"); return
     for b in s["backends"]:
         left = int((b["started"] + b.get("session_seconds", 0) - time.time()) // 60)
         check(f"backend {b['account']}", orch.health_check(b["url"], b["api_key"]),
@@ -793,69 +725,25 @@ def cmd_mcp(args):
     mcp_server.main()
 
 
-# Commands that only read. Inside a cllm Agents session (CLLM_AGENT_SESSION set) the Access page decides how far
-# `cllm` reaches: off refuses everything, read allows these, full allows all. Every command is logged on the session.
-READ_ONLY = {"status", "kstatus", "models", "speed", "sessions", "doctor", "test", "litellm-config"}
-
-
-def _is_read_only(args):
-    if args.cmd in READ_ONLY:
-        return True
-    if args.cmd == "model" and not getattr(args, "key", None):
-        return True
-    if args.cmd == "autoscale" and not getattr(args, "mode", None) and not getattr(args, "max", None):
-        return True
-    if args.cmd == "account" and getattr(args, "action", None) == "list":
-        return True
-    if args.cmd == "subagents" and not getattr(args, "cancel", None):
-        return True
-    if args.cmd == "mcp" and getattr(args, "config", False):
-        return True
-    return False
-
-
-def agent_access_ok(args, env=None):
-    env = os.environ if env is None else env
-    sid = env.get("CLLM_AGENT_SESSION")
-    if not sid:
-        return True
-    level = env.get("CLLM_ACCESS", "read")
-    allowed = level == "full" or (level == "read" and _is_read_only(args))
-    try:
-        relay = env.get("CLLM_RELAY") or "http://127.0.0.1:8080"
-        req = urllib.request.Request(f"{relay}/admin/api/agents/sessions/{sid}/cllm_action",
-                                     data=json.dumps({"worker": env.get("CLLM_AGENT_WORKER"),
-                                                      "action": "cllm " + " ".join(sys.argv[1:] or [args.cmd]),
-                                                      "allowed": allowed, "via": "cli"}).encode(),
-                                     headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=2).read()
-    except Exception:
-        pass
-    if not allowed:
-        print(f"cllm: this agent session has '{level}' access to cllm commands, so `cllm {args.cmd}` is refused. "
-              "Change it on the Access page in cllm Agents.", file=sys.stderr)
-    return allowed
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="cllm", description="Kaggle GPU as a local LLM gateway")
-    sub = ap.add_subparsers(dest="cmd")       # no command: open the panel (setup wizard on a first run)
-    s = sub.add_parser("uninstall", help="remove cllm completely: GPUs, relay, service, icon, tool configs, files, package")
+    from . import connect
+    ap = argparse.ArgumentParser(prog="cllm", description="Colab and Kaggle GPUs as a local LLM gateway")
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("uninstall", help="remove cllm completely: GPUs, relay, service, tool configs, files, package")
     s.add_argument("--keep-config", action="store_true", help="keep config.yaml, state and stored tokens")
     s.add_argument("--dry-run", action="store_true", help="only show what would be removed")
     s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     s.set_defaults(fn=cmd_uninstall)
     s = sub.add_parser("stop", help="stop the local relay (`cllm down` stops GPU backends)")
     s.set_defaults(fn=cmd_stop)
-    s = sub.add_parser("shortcut", help="add a cllm icon to the desktop and app menu (click: start cllm, open the panel)")
-    s.add_argument("--remove", action="store_true", help="delete the cllm icon again")
-    s.set_defaults(fn=cmd_shortcut)
     s = sub.add_parser("update", help="check PyPI for a newer cllm and upgrade this install")
     s.add_argument("--check", action="store_true", help="only report whether an update is available")
     s.set_defaults(fn=cmd_update)
-    s = sub.add_parser("setup", help="start cllm and open the setup/control panel in your browser (same as `cllm`)")
-    s.add_argument("--no-browser", action="store_true", help="only print the panel URL")
-    s.set_defaults(fn=cmd_open)
+    s = sub.add_parser("connect", help="point Claude Code, opencode, Codex, Qwen Code and others at cllm (no tool: list them)")
+    s.add_argument("tool", nargs="?", choices=connect.TOOLS)
+    s.add_argument("--mcp", action="store_true", help="add cllm's MCP server instead of its models")
+    s.add_argument("--undo", action="store_true", help="restore the tool's config from cllm's backup")
+    s.set_defaults(fn=cmd_connect)
 
     s = sub.add_parser("add", help="add a model from HuggingFace (GGUF chat model, or diffusers image/video model)")
     s.add_argument("source", help="repo id (org/name) or a huggingface.co URL; org/name:Q5_K_M picks a quant")
@@ -889,7 +777,6 @@ def main(argv=None):
     s = sub.add_parser("serve", help="run relay + supervisor (+ tunnel if enabled) in ONE process (default install)")
     s.add_argument("--no-supervisor", action="store_true", help="relay only")
     s.add_argument("--remote", action="store_true", help="also open the public tunnel")
-    s.add_argument("--no-browser", action="store_true", help="do not open the panel in your browser")
     s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("ensure-serve", help="start `cllm serve` in the background if down (idempotent; for hooks/wrappers)")
     s.add_argument("--wait", type=int, default=30, help="seconds to wait for the relay to answer")
@@ -899,7 +786,7 @@ def main(argv=None):
     s.add_argument("--provider", choices=common.PROVIDERS, default="colab",
                    help="primary runtime: colab (one GPU, recommended) or kaggle (two T4s); asked when interactive")
     s.add_argument("--colab-gpu", choices=tuple(common.COLAB_GPUS), default=common.DEFAULT_COLAB_GPU,
-                   help="GPU the Colab runtime asks for; change it later in Settings")
+                   help="GPU the Colab runtime asks for; change it later with the colab account's gpu: in config.yaml")
     s.add_argument("--colab-auth", choices=("oauth2", "adc"), default="oauth2",
                    help="how the colab CLI signs in (its --auth)")
     s.add_argument("--account", action="append", default=[], metavar="[NAME=]KAGGLE_JSON",
@@ -980,13 +867,12 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     if args.cmd is None:
-        args.cmd, args.fn, args.no_browser = "setup", cmd_open, False
-    if not agent_access_ok(args):
-        sys.exit(3)
+        ap.print_help()
+        return
     # zero-config: the first command that needs a config creates it from the Kaggle credentials already on this
     # machine (~/.kaggle/kaggle.json, ~/.kaggle/access_token or KAGGLE_* env). `init`/`add` handle config themselves.
-    if args.cmd not in ("init", "add", "mcp", "shortcut", "update", "uninstall", "stop") and (not common.CONFIG_FILE.exists()
-                                                    or args.cmd in ("serve", "up", "ensure-serve", "setup")):
+    if args.cmd not in ("init", "add", "mcp", "connect", "update", "uninstall", "stop") and (not common.CONFIG_FILE.exists()
+                                                    or args.cmd in ("serve", "up", "ensure-serve")):
         from . import setup as _setup
         if not _setup.ensure_config(common.ROOT, log=lambda *a: print(*a, file=sys.stderr), allow_empty=True):
             sys.exit(2)

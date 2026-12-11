@@ -32,24 +32,13 @@ else
 fi
 [ -n "${CLLM_NO_MODIFY_PATH:-}" ] || uv tool update-shell >/dev/null 2>&1 || true
 
-# desktop icon (click: start cllm and open the panel); skipped on headless machines or with CLLM_NO_SHORTCUT=1
-CLLM_BIN="$(uv tool dir --bin 2>/dev/null)/cllm"
-[ -x "$CLLM_BIN" ] || CLLM_BIN="$(command -v cllm || true)"
-if [ -z "${CLLM_NO_SHORTCUT:-}" ] && [ -n "$CLLM_BIN" ] && { [ "$(uname)" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-  "$CLLM_BIN" shortcut >/dev/null 2>&1 && ICON=1 || ICON=
-fi
-
 cat <<'EOF'
 
-cllm is installed.
-EOF
-if [ -n "${ICON:-}" ]; then
-  echo "Click the cllm icon (desktop or app menu) to start cllm and open the panel."
-fi
-cat <<'EOF'
-Or, in a new terminal:
+cllm is installed. In a new terminal:
 
-  cllm             # starts cllm and opens the panel; paste your Kaggle token there on the first run
+  cllm init        # choose Colab or Kaggle and write the config
+  cllm serve       # start the local relay on http://127.0.0.1:8080
+  cllm connect     # point Claude Code, opencode and other tools at it
   claude-cllm      # Claude Code on it
   cllm update      # upgrade when a new version is out
 EOF

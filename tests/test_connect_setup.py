@@ -1,4 +1,4 @@
-"""Connect setup and undo write configs safely: comments kept, other entries kept, Undo restores the exact file."""
+"""`cllm connect` setup and undo write configs safely: comments kept, other entries kept, undo restores the exact file."""
 import json, os
 
 import pytest
@@ -11,7 +11,6 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(connect.common, "which", lambda name: f"/usr/bin/{name}" if name in ("opencode", "agy", "gemini", "codex") else None)
     monkeypatch.setattr(connect, "_mcp_stdio", lambda: {"command": "/py", "args": ["-m", "gateway.mcp_server"], "cwd": "/cllm", "env": {}})
-    connect._CACHE["rows"] = None
     return tmp_path
 
 
@@ -27,7 +26,7 @@ def test_opencode_provider_and_mcp_keep_comments_and_undo(home):
     assert "// my theme" in text and data["theme"] == "dark"
     assert set(data["provider"]) == {"other", "cllm"} and data["provider"]["cllm"]["options"]["baseURL"] == "http://127.0.0.1:8080/v1"
     assert data["mcp"]["cllm"]["url"] == "http://127.0.0.1:8080/mcp"
-    rows = {r["id"]: r for r in connect.detect(force=True)}
+    rows = {r["id"]: r for r in connect.detect()}
     assert [o["state"] for o in rows["opencode"]["options"]] == ["on", "on"]
     connect.undo("opencode", "mcp")
     connect.undo("opencode", "models")
@@ -153,7 +152,7 @@ def test_qwen_code_provider_selected_and_undo_restores_both_files(home, monkeypa
     assert cllm["generationConfig"]["contextWindowSize"] == 262144
     assert data["security"]["auth"]["selectedType"] == "openai" and data["model"]["name"] == "cllm"
     assert "CLLM_API_KEY=" in env.read_text(encoding="utf-8") and "OTHER=1" in env.read_text(encoding="utf-8")
-    rows = {r["id"]: r for r in connect.detect(force=True)}
+    rows = {r["id"]: r for r in connect.detect()}
     assert rows["qwen-code"]["options"][0]["state"] == "on"
     assert "already" in connect.setup("qwen-code", "models")
     connect.undo("qwen-code", "models")
@@ -178,7 +177,7 @@ def test_aider_config_written_and_undo_restores_original(home, monkeypatch):
     assert 'openai-api-base: "http://127.0.0.1:8080/v1"' in text
     assert 'openai-api-key: "sk-cllm-local"' in text
     assert 'model: "openai/cllm"' in text
-    rows = {r["id"]: r for r in connect.detect(force=True)}
+    rows = {r["id"]: r for r in connect.detect()}
     assert rows["aider"]["options"][0]["state"] == "on"
     assert "already" in connect.setup("aider", "models")
     connect.undo("aider", "models")
@@ -189,3 +188,40 @@ def test_aider_not_installed_is_refused(home, monkeypatch):
     monkeypatch.setattr(connect.common, "which", lambda name: None)
     with pytest.raises(connect.SetupError):
         connect.setup("aider", "models")
+
+
+def test_detect_then_setup_claude_launcher_and_opencode(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(connect, "_version", lambda b: "1.0")
+    which = {"claude": "/x/claude", "opencode": "/x/opencode"}
+    monkeypatch.setattr(connect.common, "which", lambda b: which.get(b))
+    rows = {r["id"]: {o["what"]: o for o in r["options"]} for r in connect.detect()}
+    assert rows["claude-code"]["models"]["can_setup"] and rows["claude-code"]["models"]["state"] == "off"
+    assert rows["opencode"]["models"]["can_setup"] and rows["codex"]["models"]["state"] == "missing"
+    msg = connect.setup("claude-code")
+    assert connect._ours(connect._launcher(tmp_path / ".local" / "bin")) and "Installed" in msg
+    connect.setup("opencode")
+    cfg = tmp_path / ".config" / "opencode" / "opencode.jsonc"
+    assert cfg.exists() and '"cllm"' in cfg.read_text(encoding="utf-8")
+    assert "already" in connect.setup("opencode")
+    cfg.write_text('{"provider": {"other": {}', encoding="utf-8")                         # a file it cannot parse
+    with pytest.raises(connect.SetupError, match="not valid JSON"):
+        connect.setup("opencode")
+    assert cfg.read_text(encoding="utf-8") == '{"provider": {"other": {}'              # never rewrites a user's file
+    with pytest.raises(connect.SetupError, match="--mcp"):
+        connect.setup("cursor")
+
+
+def test_cli_connect_lists_sets_up_and_undoes(home, capsys):
+    from gateway import cli
+    cli.main(["connect"])
+    out = capsys.readouterr().out
+    assert "opencode" in out and "claude-code" in out and "not installed" in out
+    cli.main(["connect", "gemini", "--mcp"])
+    assert "Added cllm to" in capsys.readouterr().out and (home / ".gemini" / "settings.json").exists()
+    cli.main(["connect", "gemini", "--mcp", "--undo"])
+    capsys.readouterr()
+    assert not (home / ".gemini" / "settings.json").exists()
+    with pytest.raises(SystemExit) as e:
+        cli.main(["connect", "gemini"])                                                  # models: MCP-only tool
+    assert e.value.code == 1 and "--mcp" in capsys.readouterr().out

@@ -54,8 +54,6 @@ swarm/benchmarks/*
 *.tgz
 
 # README images
-!gateway/assets/
-!gateway/assets/**
 !.github/assets/
 !.github/assets/**
 

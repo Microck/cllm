@@ -1,6 +1,6 @@
 """Compact ANSI startup banner for `cllm serve`.
 
-Geometry and colours follow the panel's logo: a #0a0a0a squircle, a #ededed pill, a #8cc8ff rounded outline and the lowercase
+Geometry and colours follow the cllm logo: a #0a0a0a squircle, a #ededed pill, a #8cc8ff rounded outline and the lowercase
 `cllm` wordmark. Each cell is a half block (▀): the foreground paints the upper
 half, the background the lower half, so one terminal row carries two sub-pixels.
 """

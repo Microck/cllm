@@ -41,17 +41,6 @@ def _internet_ok():
             continue
     return False
 
-def apply_pins(demand, state):
-    """Backends pinned in the panel look "just used" to the planner, so idle-stop never retires them."""
-    for a in (state.get("pinned") or {}):
-        row = ((demand or {}).get("backends") or {}).get("kaggle:" + a)
-        if row is not None:
-            row["idle_s"] = 0
-    return demand
-
-def _pinned_accounts(state):
-    return set((state.get("pinned") or {}).keys())
-
 def _ewma(old, new, alpha=0.4):
     return new if not old else round(alpha * new + (1 - alpha) * old, 1)
 
@@ -200,10 +189,10 @@ class Supervisor:
 
     def _check_dead_pending_launches(self, state, by_acct, now, skew=120):
         """A launch whose kernel died before announcing anything is not a 'queued' launch; ask
-        Kaggle directly so the panel shows it as failed instead of 'queue active' forever."""
+        Kaggle directly so `cllm status` shows it as failed instead of 'queue active' forever."""
         for acct, p in list((state.get("pending") or {}).items()):
             if p.get("failed"):                           # an immediate push-time failure — no kernel exists
-                if now - p.get("started", now) > 600:     # let the panel show it for a while
+                if now - p.get("started", now) > 600:     # let `cllm status` show it for a while
                     with common.mutate_state() as s:
                         s["pending"].pop(acct, None)
                 continue
@@ -278,7 +267,7 @@ class Supervisor:
                     self._stat(acct, queue_ewma_s=lambda o, b=boot - p["started"]: _ewma(o, max(0, b)))
 
         # no gist signal for these pending launches? ask Kaggle directly — a kernel that died
-        # (no GPU allocated, instant crash) must not read as 'queue active' in the panel forever
+        # (no GPU allocated, instant crash) must not read as 'queue active' in `cllm status` forever
         self._check_dead_pending_launches(state, by_acct, now)
 
         # 1b. a kernel whose tunnel restarted announces a NEW url: adopt it instead of declaring
@@ -324,9 +313,6 @@ class Supervisor:
                 demand = json.load(r)
         except Exception:
             pass
-
-        # a pinned backend (panel) is never retired for being idle
-        apply_pins(demand, state)
 
         # 4. health, in parallel
         limit = self.cfg["health_fail_limit"]
@@ -391,8 +377,8 @@ class Supervisor:
                         continue
                     self.fails[a] = 0
                     self.first_fail.pop(a, None)
-                    if a in _pinned_accounts(state) or (b and b.get("model_key", "").endswith("-swarm")):
-                        _log(f"[{a}] health fail {limit}/{limit} but account is pinned/swarm; skipping stop")
+                    if b and b.get("model_key", "").endswith("-swarm"):
+                        _log(f"[{a}] health fail {limit}/{limit} but account is swarm; skipping stop")
                     else:
                         self._fail(a, "backend stopped answering", minutes=10)
                         self._stop(a, "unhealthy")

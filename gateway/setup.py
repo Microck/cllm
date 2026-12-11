@@ -72,7 +72,7 @@ def _set(txt, key, value):
 def render_config(example, accounts, gist_id=None, gist_user=None, gist_token=None, api_key=None,
                   rendezvous_secret=None, default_model=None, runtime=None):
     """Fill config.example.yaml text. accounts: [{name, user, kaggle_json}], keeping all comments.
-    accounts == [] writes an empty list (a starter config: the panel's welcome page adds the first account)."""
+    accounts == [] writes an empty list (a starter config: `cllm init` or `cllm account add` adds the first account)."""
     txt = example
     if accounts == []:
         txt = re.sub(r"^accounts:\n(?:[ \t]+.*\n|[ \t]*\n)*?(?=^\S|\Z)", lambda m: "accounts: []\n\n", txt, count=1, flags=re.M)
@@ -225,7 +225,7 @@ def ensure_config(root=None, log=print, allow_empty=False):
     already on this machine (`cllm init` is where the runtime is chosen), and fill in
     rendezvous_secret when an older config lacks it. Returns True when a usable config exists.
     With no Kaggle credentials on this machine: allow_empty=True writes a starter config with no accounts
-    (the panel's welcome page adds one); otherwise it explains the one step and returns False."""
+    (`cllm init` or `cllm account add` adds one); otherwise it explains the one step and returns False."""
     from . import sealbox
     root = pathlib.Path(root or common.ROOT)
     cfg_path = root / "config.yaml"
@@ -247,7 +247,7 @@ def ensure_config(root=None, log=print, allow_empty=False):
     if not acct:
         if allow_empty:
             run_init(root=root, accounts=[], network=False, log=lambda *a: None, allow_empty=True, provider="kaggle")
-            log(f"cllm: first run: wrote {cfg_path} (no Kaggle account yet: add one on the setup page)")
+            log(f"cllm: first run: wrote {cfg_path} (no GPU account yet: run `cllm init`, or `cllm account add <KAGGLE_API_TOKEN>`)")
             return True
         log(NO_KAGGLE_HELP)
         return False
@@ -327,7 +327,7 @@ def run_init(root=None, accounts=(), github_token=None, gist_id=None, gist_user=
     if interactive:
         log("\n== Kaggle accounts ==\nCredentials: kaggle.com -> Settings -> API -> Create New Token.\n"
             "Follow Kaggle's terms (one account per person); add more only for accounts you may use."
-            + ("\nOptional with Colab: cllm only uses them after you switch the runtime to Kaggle in Settings." if provider == "colab" else ""))
+            + ("\nOptional with Colab: cllm only uses them after you set `runtime: kaggle` in config.yaml." if provider == "colab" else ""))
         while True:
             p = ask(f"Path to kaggle.json for account {len(accts) + 1} (blank = done): ").strip()
             if not p:
