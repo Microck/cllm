@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 (2026-12-11)
+
+- `cllm bench <model>` measures a model's speed on a real GPU with one fixed request (about 2,000 tokens in, 256
+  out). It starts a GPU for the model if none serves it. `--next` queues the bench instead: the relay runs it the
+  next time the model is up and idle, on a GPU that started anyway. Results are logged like any request (client
+  `cllm bench`), so `cllm speed` shows them as measured.
+- Text models can run on vLLM instead of llama.cpp: `cllm add <repo> --engine vllm` adds a transformers-format repo
+  (safetensors, AWQ or GPTQ) as `runtime: vllm`. The kernel installs vLLM at boot, spreads the model over every GPU
+  and uses fp16 on T4s. llama.cpp stays the default and the engine cllm is tuned for.
+- Requests served by an engine without llama.cpp's timings still record a decode speed, timed from the first token.
+
 ## 0.5.0 (2026-12-11)
 
 - cllm no longer has a web interface. The control panel at `/admin`, the chat page at `/chat`, the llama.cpp chat UI

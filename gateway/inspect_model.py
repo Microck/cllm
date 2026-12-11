@@ -492,6 +492,62 @@ def inspect_diffusers(repo, files, token, ctx, name_hint=None):
             "warnings": warn, "fits": total <= DIFFUSERS_RAM_GB}
 
 
+# vLLM parser names (its tool_parsers/ and reasoning/ registries) per config.json model_type prefix, longest first.
+# Without a tool parser vLLM rejects every request that carries tools, which coding tools always do.
+VLLM_PARSERS = [("qwen4", "qwen4", "qwen4"), ("qwen3", "hermes", "qwen3"), ("qwen2", "hermes", None),
+                ("llama4", "llama4_pythonic", None), ("llama", "llama3_json", None), ("mistral", "mistral", None),
+                ("gpt_oss", "openai", "openai_gptoss"), ("deepseek_v3", "deepseek_v3", "deepseek_r1"),
+                ("glm4_moe", "glm45", "glm45"), ("gemma4", "gemma4", "gemma4")]
+
+
+def vllm_parser_args(model_type, repo):
+    """--tool-call-parser / --reasoning-parser flags for a model family, [] when cllm knows none."""
+    mt = (model_type or "").lower()
+    hit = next((h for h in VLLM_PARSERS if mt.startswith(h[0])), None)
+    if not hit:
+        return []
+    tool = "qwen3_coder" if hit[0] == "qwen3" and "coder" in repo.lower() else hit[1]
+    return ["--tool-call-parser", tool] + (["--reasoning-parser", hit[2]] if hit[2] else [])
+
+
+def inspect_vllm(repo, files, token, ctx, budget):
+    """A transformers-format text model (config.json + safetensors: bf16/fp16, AWQ, GPTQ) for `runtime: vllm`.
+    vLLM loads the weights as stored and spreads them over every GPU (tensor parallel), so the fit check is the
+    safetensors size against all of the GPU's VRAM, with room left for vLLM's KV cache."""
+    weights = sum(f["size"] for f in files if f["path"].endswith(".safetensors")) / 1e9
+    if not weights:
+        raise InspectError(f"{repo} has no .safetensors weights: vLLM needs a transformers-format repo")
+    body, _ = _get(f"{HF}/{repo}/resolve/main/config.json", token)
+    try:
+        conf = json.loads(body)
+    except ValueError:
+        raise InspectError("config.json is not valid JSON") from None
+    text = conf.get("text_config") or conf
+    native = text.get("max_position_embeddings")
+    ctx = int(ctx or min(native or 32768, 32768))
+    quant = (conf.get("quantization_config") or {}).get("quant_method")
+    vram = math.ceil(weights * 1.1 + 2)
+    total = budget.vram * budget.gpus if budget.label != "2xT4" else budget.vram   # 2xT4's 30 GB already counts both
+    warn = []
+    fits = vram <= total * 0.9                       # the kernel gives vLLM 90% of each GPU
+    if not fits:
+        warn.append(f"~{weights:.0f} GB of weights do not fit {budget.where} with vLLM's KV cache: "
+                    "pick an AWQ/GPTQ build or a bigger GPU")
+    if budget.label in ("T4", "2xT4"):
+        warn.append("T4s have no bf16, so vLLM runs fp16 there; some models produce NaNs in fp16")
+    parsers = vllm_parser_args(text.get("model_type") or conf.get("model_type"), repo)
+    if not parsers:
+        warn.append(f"cllm knows no vLLM tool-call parser for model_type '{conf.get('model_type')}': requests with "
+                    "tools (every coding tool) will fail until you add args: [--tool-call-parser, <name>]")
+    nm = repo.split("/")[1]
+    entry = {"runtime": "vllm", "hf": repo, "ctx": ctx, "vram_gb": vram, **({"args": parsers} if parsers else {}),
+             "desc": f"{nm} (~{weights:.1f} GB{', ' + quant if quant else ''}, vLLM) added with cllm add. Unverified on cllm.",
+             "tags": ["vllm", "unverified"]}
+    return {"runtime": "vllm", "kind": "chat", "repo": repo, "entry": entry, "files": [], "chosen": None,
+            "weights_gb": round(weights, 1), "vram_gb": vram, "ctx": ctx, "native_ctx": native,
+            "quant": quant, "warnings": warn, "fits": fits}
+
+
 # ---- entry point ----------------------------------------------------------------------------------
 def _suggest_gguf(repo, token):
     name = re.sub(r"[-_.]?(gguf)$", "", repo.split("/")[1], flags=re.I)
@@ -502,10 +558,12 @@ def _suggest_gguf(repo, token):
         return []
 
 
-def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(), hw=("2xT4", 30, 2)):
+def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(), hw=("2xT4", 30, 2), engine=None):
     """Everything `cllm add` needs. -> dict with runtime, kind, entry (the models.yaml entry),
     key (suggested/validated name), files (GGUF candidates with sizes), chosen, warnings, fits.
-    `hw`: common.hardware() of the selected runtime; GGUF quant, context and fit are sized to it."""
+    `hw`: common.hardware() of the selected runtime; GGUF quant, context and fit are sized to it.
+    `engine`: "vllm" serves a transformers-format repo with vLLM. Unset picks llama.cpp for GGUF repos and
+    diffusers for pipelines; llama.cpp is the engine cllm tunes and tests, vLLM is opt-in."""
     token = token or os.environ.get("HF_TOKEN") or None
     repo, wanted = parse_source(source)
     wanted = file or wanted
@@ -513,7 +571,9 @@ def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(),
     files = fetch_tree(repo, token)
     paths = {f["path"] for f in files}
     res = None
-    if any(p.lower().endswith(".gguf") for p in paths) or "gguf" in (info.get("tags") or []):
+    if engine == "vllm":
+        res = inspect_vllm(repo, files, token, ctx, Budget(hw))
+    elif any(p.lower().endswith(".gguf") for p in paths) or "gguf" in (info.get("tags") or []):
         res = inspect_gguf(repo, files, token, wanted, ctx, info, Budget(hw))
     elif "model_index.json" in paths:
         res = inspect_diffusers(repo, files, token, ctx)
@@ -523,8 +583,9 @@ def inspect_source(source, file=None, ctx=None, name=None, token=None, taken=(),
         raise InspectError(
             f"{repo} is neither a GGUF repo nor a diffusers pipeline (files: {sample or 'none'}). cllm runs "
             "GGUF models (llama.cpp text models) and diffusers pipelines (model_index.json: image/video). "
-            + ("A transformers-format LLM must be converted to GGUF; GGUF versions on HF: " + ", ".join(sugg)
-               if sugg else "A transformers-format LLM must be converted to GGUF: search the hub for '<name> GGUF'."))
+            + ("For llama.cpp use a GGUF version: " + ", ".join(sugg) + "." if sugg
+               else "For llama.cpp search the hub for '<name> GGUF'.")
+            + (" Or serve this repo with vLLM: add --engine vllm." if "config.json" in paths else ""))
     if info.get("gated") and not token:
         res["warnings"].append("this repo is gated: accept the license on HuggingFace and set hf_token in config.yaml")
     key = (name or "").strip() or _key_for(repo, set(taken))
@@ -579,7 +640,11 @@ def summary(res):
     """Human-readable lines for the CLI."""
     kind = res["kind"]
     out = [f"{res['repo']}: {kind} model, runtime {res['runtime']}"]
-    if res["runtime"] == "llama.cpp":
+    if res["runtime"] == "vllm":
+        out.append(f"  ~{res['weights_gb']} GB of weights{' (' + res['quant'] + ')' if res.get('quant') else ''}, "
+                   f"ctx {res['ctx']}" + (f" (native {res['native_ctx']})" if res.get("native_ctx") else "")
+                   + f", ~{res['vram_gb']} GB VRAM")
+    elif res["runtime"] == "llama.cpp":
         out.append(f"  picked {res['chosen']} ({res['weights_gb']} GB), ctx {res['ctx']}"
                    + (f" (native {res['native_ctx']})" if res.get("native_ctx") else "")
                    + f", ~{res['vram_gb']} GB VRAM")

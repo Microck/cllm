@@ -66,7 +66,7 @@ time (a lock in `state/`), so mixing them is safe but pointless: don't run two r
 | `gateway/spawner.py`, `gateway/mcp_server.py` | `cllm spawn` / `cllm subagents` and the MCP server (`/mcp`, `cllm mcp`) |
 | `gateway/supervisor.py` | health, failover, rotation, keep-alive |
 | `gateway/orchestrator.py` | render + push kernels, promote ready backends, stop |
-| `gateway/speed.py` | `cllm speed`: expected tok/s per GPU from measured requests and the bandwidth roofline |
+| `gateway/speed.py` | `cllm speed`: expected tok/s per GPU from measured requests and the bandwidth roofline; `cllm bench`: the fixed bench request |
 | `gateway/inspect_model.py` | `cllm add`: inspect a HF repo, write the `models.yaml` entry |
 | `gateway/media.py` | runtimes/kinds, image/video routing helpers |
 | `gateway/common.py` | config, model registry, locked state file |
