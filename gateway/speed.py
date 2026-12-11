@@ -7,7 +7,7 @@ Nothing is launched. Three sources, best first:
              tok/s ~= bandwidth / (active params * bits per weight / 8) * GPU_EFFICIENCY[gpu] * k[class]
 
 GPU_EFFICIENCY is the share of that bound llama.cpp reached per GPU in the llama.cpp CUDA scoreboard
-(github.com/ggml-org/llama.cpp/discussions/15013, Llama 2 7B Q4_0 tg128). `k` corrects for the model class: MoE
+(github.com/ggml-org/llama.cpp/discussions/15013, Llama 2 7B Q4_0 tg128) and, for the L4, in LocalScore. `k` corrects for the model class: MoE
 models lose more to expert routing than dense ones. It starts at 1.0 (dense) and 0.6 (MoE, a guess) and is refitted
 from this install's measurements, so estimates sharpen as you use cllm.
 
@@ -22,10 +22,12 @@ from .inspect_model import norm_quant
 
 MIN_OUT = 64                 # shorter replies are dominated by per-request overhead and understate decode speed
 
-# measured decode tok/s / bandwidth bound, per GPU. T4, A100, H100 and G4 (RTX PRO 6000) come from the scoreboard;
-# L4 has no row there and borrows the T4's figure. 2xT4 by default splits by layer: the two halves run one after the
-# other, so it reads at one T4's speed and pays a little for the hand-off between the cards.
-GPU_EFFICIENCY = {"T4": 0.55, "L4": 0.55, "A100": 0.38, "H100": 0.32, "G4": 0.67, "2xT4": 0.5}
+# measured decode tok/s / bandwidth bound, per GPU. T4, A100, H100 and G4 (RTX PRO 6000) come from the scoreboard.
+# L4 has no row there; its figure comes from LocalScore (localscore.ai, blob.localscore.ai/db/localscore-latest.sqlite.gz,
+# 2026-12-07): 42.9 tok/s on Llama 3.1 8B Q4_K_M and 23.6 on Qwen2.5 14B Q4_K_M, 0.70 and 0.71 of the 300 GB/s bound.
+# 2xT4 by default splits by layer: the two halves run one after the other, so it reads at one T4's speed and pays a
+# little for the hand-off between the cards.
+GPU_EFFICIENCY = {"T4": 0.55, "L4": 0.70, "A100": 0.38, "H100": 0.32, "G4": 0.67, "2xT4": 0.5}
 CLASS_K = {"dense": 1.0, "moe": 0.6}
 TENSOR_SPLIT_GAIN = 1.3      # `-sm tensor` on 2xT4: both cards read at once; measured +13-54% (models.yaml header)
 

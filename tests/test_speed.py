@@ -45,7 +45,8 @@ def test_table_prefers_measured_then_scaled():
     rows = {r["gpu"]: r for r in speed.table("b", models, {("a", "L4"): {"tps": 40, "prefill": None, "n": 9}})}
     assert rows["L4"]["tps"] == 40 and rows["L4"]["source"].startswith("measured")
     assert rows["A100"]["source"] == "scaled from L4"
-    assert rows["A100"]["tps"] == round(40 * 1555 * 0.38 / (300 * 0.55), 1)
+    eff = speed.GPU_EFFICIENCY
+    assert rows["A100"]["tps"] == round(40 * 1555 * eff["A100"] / (300 * eff["L4"]), 1)
     assert not rows["T4"]["fits"]
 
 
