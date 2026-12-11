@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-11)
+
+- `runtime: custom` runs a text model on any engine. The entry's `setup` and `start` shell commands install the
+  engine and start an OpenAI-compatible server on `$CLLM_PORT`; the kernel waits for `/health` or `/v1/models` and
+  checks the cllm key in front of it. See "Bring your own engine" in docs/models.md.
+
 ## 0.6.1 (2026-12-11)
 
 - `cllm add --engine vllm` counted weights twice for repos that keep a second copy in a subfolder, such as

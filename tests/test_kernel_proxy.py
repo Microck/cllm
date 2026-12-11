@@ -134,3 +134,51 @@ def test_upstream_dead_before_hold_is_502_json(proxy):
     up = Upstream(delay=0.0, drop=True)
     st, ctype, raw = post(proxy(up), "/v1/images/generations")
     assert st == 502 and "error" in json.loads(raw)
+
+
+# A user's own engine (runtime: custom): a tiny OpenAI-ish server with no /health and no key check of its own,
+# started by the entry's shell commands. The kernel must find it healthy through /v1/models and keep the public
+# side behind the cllm key.
+ENGINE = r'''
+import os, http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        ok = self.path == "/v1/models"
+        body = open("setup-ran").read().encode() if ok else b"no"
+        self.send_response(200 if ok else 404); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+http.server.HTTPServer(("127.0.0.1", int(os.environ["CLLM_PORT"])), H).serve_forever()
+'''
+
+
+def test_custom_engine_runs_setup_and_start_and_proxy_checks_the_key(tmp_path):
+    (tmp_path / "engine.py").write_text(ENGINE)
+    entry = {"runtime": "custom", "hf": "org/model", "ctx": 8192,
+             "setup": 'echo "$CLLM_MODEL_HF $CLLM_CTX" > setup-ran',
+             "start": f"exec {sys.executable} {tmp_path / 'engine.py'}"}
+    mod = load_kernel(entry)
+    mod.WORK, mod.LLAMA_PORT = str(tmp_path), free_port()
+    srv = mod.start_custom()
+    try:
+        assert (tmp_path / "engine" / "setup-ran").read_text().strip() == "org/model 8192"   # env + cwd
+        port = free_port()
+        p = mod.start_proxy(port, mod.LLAMA_PORT)
+        def get(headers):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("GET", "/v1/models", headers=headers)
+            r = c.getresponse()
+            return r.status, r.read()
+        assert get({})[0] == 401
+        assert get({"Authorization": "Bearer wrong"})[0] == 401
+        assert get({"Authorization": "Bearer cllm-testkey"}) == (200, b"org/model 8192\n")
+        assert get({"x-api-key": "cllm-testkey"})[0] == 200
+        p.shutdown()
+    finally:
+        srv.kill()
+
+
+def test_custom_engine_needs_a_start_command():
+    from gateway import media
+    assert any("start" in e for e in media.problems({"runtime": "custom", "hf": "a/b"}))
+    assert media.problems({"runtime": "custom", "hf": "a/b", "start": "serve"}) == []

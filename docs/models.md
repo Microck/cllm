@@ -65,7 +65,7 @@ speed). It goes through the relay like any request, so it lands in `logs/request
 `cllm speed` shows it as measured. A queued bench costs nothing extra: it uses a GPU that started anyway.
 
 ## Can I use another engine than llama.cpp?
-Yes, for text models: vLLM. llama.cpp stays the main engine: it is the one cllm tunes and tests, and it is the only
+Yes, for text models: vLLM, or any engine you bring yourself (below). llama.cpp stays the main engine: it is the one cllm tunes and tests, and it is the only
 one `cllm speed` can estimate (it reads GGUF quant sizes). vLLM is opt-in per model:
 
 ```bash
@@ -85,6 +85,38 @@ What differs from llama.cpp:
 - The relay's per-slot context checks read llama.cpp's `/slots`, so they do not apply; vLLM queues requests itself.
 - Its speed in the request log is timed from the first token, not reported by the engine, so it reads slightly low.
 - New `runtime: vllm` entries are tagged `unverified` until you have run them.
+
+### Bring your own engine
+Any other engine can serve a text model with `runtime: custom`. The entry gives two shell commands: `setup` runs
+once per boot (install or build the engine, download weights), and `start` must leave an OpenAI-compatible server
+running on `127.0.0.1:$CLLM_PORT`. Both run in their own folder on the GPU machine, with these variables set:
+
+| Variable | Value |
+|---|---|
+| `CLLM_PORT` | the port the server must listen on |
+| `CLLM_MODEL_HF` | the entry's `hf` |
+| `CLLM_CTX` | the entry's `ctx` (32768 if unset) |
+| `CLLM_GPUS` | how many GPUs the machine has |
+| `CLLM_API_KEY` | the cllm key, if your engine wants one |
+| `HF_TOKEN` | your HuggingFace token, when `hf_token` is set in `config.yaml` |
+
+```yaml
+sglang-qwen3-8b:
+  runtime: custom
+  hf: Qwen/Qwen3-8B
+  ctx: 32768
+  setup: pip install -q "sglang[all]"
+  start: python -m sglang.launch_server --model-path "$CLLM_MODEL_HF" --host 127.0.0.1 --port "$CLLM_PORT" --context-length "$CLLM_CTX"
+  start_timeout: 1800        # seconds to wait for the server (default 1800)
+  vram_gb: 21                # optional: lets `cllm speed` mark GPUs it does not fit
+  desc: "Qwen3-8B on SGLang"
+```
+
+The kernel counts the engine as up when `/health` or `/v1/models` answers 200, and checks the cllm key in front of
+it, so the engine needs no key check of its own. When setup fails or the server never comes up, the launch fails
+at stage `custom_setup` or `server_health`, and the engine's output is in `llama-server.log` in the kernel's working
+folder. Custom engines are experimental by design: cllm has no fit check or speed estimate
+for them (`cllm bench` measures them like any model), and the example above is a sketch, not a tested recipe.
 
 ## How do I add a model, or run image and video models?
 Every model in `models.yaml` has a **runtime** and a **kind**: `runtime: llama.cpp` (the default, all
