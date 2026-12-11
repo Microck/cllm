@@ -60,7 +60,7 @@ cllm bench qwen4-35b-a3b-cyber --next   # queue it: runs the next time the model
 cllm bench                              # list the queue
 ```
 
-The bench is one fixed request: about 2,000 tokens of prompt (prefill speed) and exactly 256 tokens out (decode
+The bench is one fixed request: about 2,000 tokens of prompt (prefill speed) and a long essay capped at 256 tokens (decode
 speed). It goes through the relay like any request, so it lands in `logs/requests.jsonl` (client `cllm bench`) and
 `cllm speed` shows it as measured. A queued bench costs nothing extra: it uses a GPU that started anyway.
 
@@ -130,8 +130,35 @@ models:
     hf: Qwen/Qwen2.5-7B-Instruct
 ```
 
-The kernel counts the engine as up when `/health` or `/v1/models` answers 200, and checks the cllm key in front of
-it, so the engine needs no key check of its own. When setup fails or the server never comes up, the launch fails
+Tested recipe: [Tintero](https://github.com/GodGMN/tintero) serving Inkling-2-Mini. On a Colab L4 the setup takes
+about 8 minutes (build from source, 18 GB download) and `cllm bench` measured 45.4 tok/s decode and 1,384 tok/s
+prefill. The 12 GB preset keeps the hottest experts in VRAM and the rest in RAM; on a GPU with 24 GB or more, use
+`docs/inkling2-mini/cuda-24gb-fp4.json` instead.
+
+```yaml
+engines:
+  tintero:
+    setup: |
+      set -e
+      git clone -q --depth 1 https://github.com/GodGMN/tintero .
+      pip install -q ninja -U huggingface_hub -r docker/requirements.txt
+      cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTINTERO_ENABLE_CUDA=ON -DTINTERO_BUILD_TESTS=OFF -DCMAKE_CUDA_ARCHITECTURES=native
+      cmake --build build --target tintero
+      hf download ggml-org/Inkling-2-Mini-GGUF Inkling-2-Mini-IQ4_NL.gguf --local-dir models
+      python tools/strata_tokenizer.py --gguf models/Inkling-2-Mini-IQ4_NL.gguf --out ik2 --chat-template tools/ik2/chat_template.jinja
+    start: exec python serve/server.py --engine tintero --config docs/inkling2-mini/cuda-12gb-tiered.json --host 127.0.0.1 --port "$CLLM_PORT"
+
+models:
+  inkling-2-mini:
+    runtime: tintero
+    provider: colab
+    hf: ggml-org/Inkling-2-Mini-GGUF
+    ctx: 32768
+```
+
+The kernel counts the engine as up once it answers a one-token chat request (some servers answer `/health` while
+the model still loads), sends each request under the model id the engine lists in `/v1/models`, and checks the cllm
+key in front of it, so the engine needs no key check of its own. When setup fails or the server never comes up, the launch fails
 at stage `custom_setup` or `server_health`, and the engine's output is in `llama-server.log` in the kernel's working
 folder. Custom engines are experimental by design: cllm has no fit check or speed estimate
 for them (`cllm bench` measures them like any model), and the example above is a sketch, not a tested recipe.

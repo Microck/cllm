@@ -159,8 +159,8 @@ def table(key, models, meas):
 
 
 # ---- cllm bench: one fixed request on a real GPU ---------------------------------------------------------------
-# The prompt is ~2K tokens of seeded word salad (prefill speed) and the reply is forced to BENCH_OUT tokens with
-# ignore_eos (decode speed). Word salad, not repeated text: Qwen4 Cyber's n-gram drafting would speed up a decode
+# The prompt is ~2K tokens of seeded word salad (prefill speed) and asks for a long essay, capped at BENCH_OUT tokens
+# (decode speed). No ignore_eos: Tintero refuses it, and at temperature 0 a model writes the same length every run. Word salad, not repeated text: Qwen4 Cyber's n-gram drafting would speed up a decode
 # that copies its prompt. The request goes through the relay like any other (so it is logged in requests.jsonl
 # with its GPU and `cllm speed` counts it as measured); the user agent marks it as client "cllm bench".
 BENCH_OUT = 256
@@ -174,7 +174,7 @@ def bench_payload(key):
              "quarry ember willow cobalt anchor tundra glacier falcon prism bramble walnut").split()
     notes = " ".join(rng.choice(vocab) for _ in range(1600))
     return {"model": key, "stream": True, "stream_options": {"include_usage": True},
-            "max_tokens": BENCH_OUT, "temperature": 0, "ignore_eos": True,
+            "max_tokens": BENCH_OUT, "temperature": 0,
             "cache_prompt": False,          # llama.cpp: prefill the whole prompt even if a slot has it cached
             "messages": [{"role": "user", "content": "Notes: " + notes + "\n\nWrite a long, original essay about "
                           "the history of lighthouses. Do not quote the notes."}]}
@@ -183,12 +183,16 @@ def bench_payload(key):
 def run_bench(key, relay=None, timeout=3600):
     """Send the bench request through the relay and wait for it (the relay starts a GPU if none serves `key`).
     -> {"tps", "prefill", "out"}. llama.cpp reports its own timings; other engines are timed from the first token."""
-    import time, urllib.request
+    import time, urllib.error, urllib.request
     req = urllib.request.Request((relay or common.relay_base()) + "/v1/chat/completions",
                                  data=json.dumps(bench_payload(key)).encode(),
                                  headers={"Content-Type": "application/json", "User-Agent": BENCH_UA})
     t_first, out, timings = None, 0, None
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:         # keep the engine's reason: "HTTP Error 400: Bad Request" says nothing
+        raise RuntimeError(f"HTTP {e.code}: {e.read()[:400].decode('utf-8', 'replace')}") from None
+    with r:
         for line in r:
             if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
                 continue

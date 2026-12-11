@@ -1,3 +1,4 @@
+import pytest
 """cllm speed: expected decode tok/s per GPU from measurements and the bandwidth roofline, without a launch."""
 import json
 from gateway import common, speed
@@ -98,7 +99,7 @@ def test_bench_reads_llama_cpp_timings():
                             "timings": {"predicted_per_second": 37.94, "prompt_per_second": 1931.2, "predicted_n": 256}}])
     assert speed.run_bench("m", url) == {"tps": 37.9, "prefill": 1931, "out": 256}
     ua, body = got[0]
-    assert ua == speed.BENCH_UA and body["model"] == "m" and body["max_tokens"] == speed.BENCH_OUT and body["ignore_eos"]
+    assert ua == speed.BENCH_UA and body["model"] == "m" and body["max_tokens"] == speed.BENCH_OUT and "ignore_eos" not in body
     assert body == speed.bench_payload("m")                      # fixed prompt: runs are comparable
 
 
@@ -106,6 +107,23 @@ def test_bench_times_engines_without_timings():
     url, _ = _sse_relay([{"choices": [{"delta": {"content": "x"}}]}, {"choices": [], "usage": {"completion_tokens": 256}}])
     res = speed.run_bench("m", url)
     assert res["out"] == 256 and res["tps"] and res["prefill"] is None
+
+
+def test_bench_failure_keeps_the_engines_reason():
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = b'{"error": {"message": "ignore_eos: this engine does not apply token biases"}}'
+            self.send_response(400); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    with pytest.raises(RuntimeError, match="HTTP 400: .*ignore_eos: this engine"):
+        speed.run_bench("m", f"http://127.0.0.1:{srv.server_address[1]}")
+    srv.shutdown()
 
 
 def test_bench_next_queues_once(capsys, tmp_path, monkeypatch):
