@@ -7,10 +7,10 @@ cllm serves open-weight models on Colab or Kaggle behind a local OpenAI and Anth
 
 ## Install
 
-Use Node.js 22.19 or newer and npm. Download `microck-cllm-0.8.0.tgz` from the [GitHub release](https://github.com/Microck/cllm/releases/tag/v0.8.0) and run the following command from the download directory.
+Use Node.js 22.19 or newer and npm.
 
 ```sh
-npm install -g ./microck-cllm-0.8.0.tgz
+npm install -g @microck/cllm
 ```
 
 If you're upgrading from the Python gateway, stop the GPUs and gateway first. Remove any old login service before upgrading and reinstall it afterwards with `cllm install-service`.
