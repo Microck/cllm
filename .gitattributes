@@ -1,7 +1,5 @@
 * text=auto
-*.sh text eol=lf
-cllm text eol=lf
-bin/* text eol=lf
-*.bat text eol=crlf
-*.gz binary
-*.woff2 binary
+*.ts text eol=lf
+*.mjs text eol=lf
+*.py text eol=lf
+*.png binary

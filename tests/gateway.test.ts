@@ -1,0 +1,355 @@
+import { Predicate } from "effect";
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import { execFile, spawn } from "node:child_process";
+import { seal, topic } from "../src/worker/channel.js";
+import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { expect, it } from "vitest";
+
+async function listen(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+
+  if (!addr || !Predicate.isObject(addr)) throw new Error("Expected TCP socket");
+
+  return addr.port;
+}
+
+it("serves both protocols, isolates credentials and releases a cancelled conversation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cllm-test-"));
+  const received: string[] = [];
+
+  const backend = createServer(async (req, res) => {
+    if (req.url === "/health") return res.end("{}");
+    let body = "";
+
+    for await (const part of req) body += part;
+    received.push(req.headers.authorization ?? "");
+
+    if (body.includes("oversize")) {
+      res.writeHead(400, { "content-type": "application/json" });
+
+      return res.end(
+        JSON.stringify({
+          error: { message: "request (123 tokens) exceeds the available context size (64 tokens)" },
+        }),
+      );
+    }
+
+    res.writeHead(200, { "content-type": "text/event-stream" });
+
+    if (req.url === "/v1/messages") {
+      for (const item of [
+        { type: "message_start", message: { type: "message", model: "old" } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { text: "test" } },
+        { type: "message_stop" },
+      ])
+        res.write("event: " + item.type + "\ndata: " + JSON.stringify(item) + "\n\n");
+
+      return res.end();
+    }
+
+    res.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
+
+    if (!body.includes("hold"))
+      res.end(
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"completion_tokens":12}}\n\ndata: [DONE]\n\n',
+      );
+  });
+
+  const port = await listen(backend);
+  const reserve = createServer();
+  const address = await listen(reserve);
+  reserve.close();
+  const url = "http://127.0.0.1:" + address;
+  const env = { ...process.env, HOME: root, USERPROFILE: root, CLLM_ROOT: root };
+  const hub = { authorization: "Bearer test-hub" };
+  const remote = { "x-forwarded-for": "192.0.2.1", "x-api-key": "test-gateway" };
+
+  const config = {
+    accounts: [],
+    relay_port: address,
+    gateway_api_key: "test-gateway",
+    autoscale: { enabled: false },
+    swarm: { enabled: true, hub_key: "test-hub" },
+    local_fallback: { enabled: true, url: "http://127.0.0.1:" + port, api_key: "test-backend" },
+  };
+
+  await writeFile(join(root, "config.yaml"), JSON.stringify(config));
+
+  const child = spawn(process.execPath, ["dist/cli.js", "serve"], {
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+
+  const exit = once(child, "exit");
+
+  const post = (route: string, prompt: string, stream = false) =>
+    fetch(url + route, {
+      method: "POST",
+      headers: { ...remote, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "cllm",
+        messages: [{ role: "user", content: prompt }],
+        metadata: { user_id: "one" },
+        stream,
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+
+  try {
+    await Promise.race([
+      once(child.stdout, "data"),
+      exit.then(() => {
+        throw Error("Relay exited");
+      }),
+    ]);
+
+    for (const route of ["/v1/chat/completions", "/v1/messages"])
+      for (const stream of [false, true]) {
+        const res = await post(route, "hello", stream);
+        expect(res.status).toBe(200);
+        const body = await res.text();
+        expect(body).toContain(route.endsWith("messages") ? "test" : "hi");
+        expect(body.startsWith("data:") || body.startsWith("event:")).toBe(stream);
+      }
+
+    expect(received).toEqual(Array(4).fill("Bearer test-backend"));
+
+    for (const path of ["/__relay/health", "/admin/api/state", "/mcp", "/__relay/shutdown"])
+      expect((await fetch(url + path, { headers: remote })).status).toBe(403);
+    expect(
+      (await fetch(url + "/v1/models", { headers: { ...remote, "x-api-key": "bad" } })).status,
+    ).toBe(401);
+    const state = await (await fetch(url + "/admin/api/state")).text();
+    expect(state).not.toContain("test-backend");
+    const error = await post("/v1/messages", "oversize");
+    expect(error.status).toBe(400);
+    expect(await error.text()).toContain("prompt is too long");
+    const hold = await post("/v1/chat/completions", "hold", true);
+    const next = post("/v1/chat/completions", "queued");
+    // Wait until the second request has reached the lock, even on a slow runner.
+    const queued = AbortSignal.timeout(5000);
+
+    while ((await (await fetch(url + "/__relay/demand", { signal: queued })).json()).queued !== 1)
+      queued.throwIfAborted();
+    expect(received).toHaveLength(6);
+    await hold.body?.cancel();
+    expect(await (await next).text()).toContain("hi");
+    await verifySwarm(url, hub);
+    await writeFile(
+      join(root, "config.yaml"),
+      JSON.stringify({ ...config, default_model: "validate-3b" }),
+    );
+    const updated = await post("/v1/chat/completions", "after switch");
+    expect(await updated.json()).toMatchObject({ model: "validate-3b" });
+    const logs = await readFile(join(root, "logs", "requests.jsonl"), "utf8");
+    expect(logs).toContain('"out":12');
+    expect(logs).not.toContain("test-backend");
+    expect(logs).not.toContain("hello");
+    await fetch(url + "/__relay/shutdown", { method: "POST" });
+    expect((await exit)[0]).toBe(0);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await exit;
+    backend.closeAllConnections();
+    backend.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20000);
+
+async function verifySwarm(url: string, headers: { authorization: string }) {
+  expect((await fetch(url + "/swarm/status")).status).toBe(401);
+
+  const ws = (stage: number) =>
+    new WebSocket(url.replace("http:", "ws:") + "/swarm/ws/" + stage + "?total_stages=2", {
+      headers,
+    });
+
+  const head = ws(0),
+    tail = ws(1);
+
+  try {
+    await Promise.all([once(head, "open"), once(tail, "open")]);
+    const frame = Buffer.alloc(70);
+    frame.write("CLLM");
+    frame.writeUInt16BE(2, 30);
+    const received = once(tail, "message");
+    head.send(frame);
+    expect((await received)[0]).toEqual(frame);
+    expect(await (await fetch(url + "/swarm/status", { headers })).json()).toMatchObject({
+      frames_routed: 1,
+      all_stages_ready: true,
+    });
+  } finally {
+    head.terminate();
+    tail.terminate();
+  }
+}
+
+// This fixture is an executable with a POSIX shebang. It receives a real OpenSSH keypair.
+it.runIf(process.platform !== "win32")(
+  "reserves one session, authenticates the worker and stops that session",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cllm-provider-"));
+    const bin = join(root, "colab.mjs");
+    await copyFile("tests/fixtures/provider.mjs", bin);
+    await chmod(bin, 0o700);
+
+    const local = createServer(async (req, res) => {
+      if (req.url === "/health") return res.end("{}");
+
+      if (req.url === "/v1/chat/completions")
+        return res.end(JSON.stringify({ choices: [{ message: { content: "started" } }] }));
+      const channel = await readFile(join(root, "channel"), "utf8").catch(() => "");
+
+      if (!channel || !req.url?.startsWith("/" + topic(channel) + "/json")) return res.end();
+
+      const message = seal(
+        channel,
+        JSON.stringify({
+          event: "ready",
+          account: "fixture",
+          url: origin,
+          ts: Math.floor(Date.now() / 1000),
+        }),
+      );
+
+      res.end(JSON.stringify({ message }) + "\n");
+    });
+
+    const origin = "http://127.0.0.1:" + (await listen(local));
+    const socket = createServer();
+    const port = await listen(socket);
+    socket.close();
+
+    const cfg = {
+      accounts: [{ name: "fixture", provider: "colab", gpu: "T4", colab_bin: bin }],
+      relay_port: port,
+      rendezvous_secret: "fixture-secret",
+      ntfy_server: origin,
+      default_model: "validate-3b",
+      autoscale: { enabled: false },
+    };
+
+    await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
+
+    const child = spawn(process.execPath, ["dist/cli.js", "serve"], {
+      env: { ...process.env, HOME: root, CLLM_ROOT: root },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+
+    const exit = once(child, "exit");
+    const url = "http://127.0.0.1:" + port;
+
+    const control = (action: string) =>
+      fetch(url + "/__relay/control", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+        signal: AbortSignal.timeout(6000),
+      });
+
+    try {
+      await Promise.race([
+        once(child.stdout, "data"),
+        exit.then(() => {
+          throw Error("Gateway exited");
+        }),
+      ]);
+      expect(await (await control("up")).json()).toEqual({ launched: ["fixture"] });
+      expect((await control("up")).status).toBe(503);
+
+      const response = await fetch(url + "/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "validate-3b",
+          messages: [{ role: "user", content: "ready?" }],
+        }),
+        signal: AbortSignal.timeout(17000),
+      });
+
+      expect(await response.text()).toContain("started");
+      expect((await (await fetch(url + "/admin/api/state")).json()).pool).toHaveLength(1);
+      expect(await (await control("scale")).json()).toEqual({ launched: [] });
+      expect((await (await fetch(url + "/admin/api/state")).json()).pool).toHaveLength(1);
+      expect(await (await control("down")).json()).toEqual({ stopped: ["fixture"] });
+      const log = (await readFile(join(root, "actions"), "utf8")).trim().split("\n");
+      const name = log[0]?.split(" ")[1];
+      expect(log).toEqual(["new " + name, "ssh " + name, "stop " + name]);
+      await fetch(url + "/__relay/shutdown", { method: "POST" });
+      expect((await exit)[0]).toBe(0);
+      // A crashed relay leaves only the durable provider ID.
+      const lost = "cllm-fixture-aabbccdd";
+      await writeFile(join(root, "state", "fixture.session"), lost, { flag: "wx" });
+
+      const down = spawn(process.execPath, ["dist/cli.js", "down"], {
+        env: { ...process.env, HOME: root, CLLM_ROOT: root },
+        stdio: ["ignore", "ignore", "inherit"],
+      });
+
+      expect((await once(down, "exit"))[0]).toBe(0);
+      expect((await readFile(join(root, "actions"), "utf8")).trim().split("\n")).toEqual([
+        ...log,
+        "stop " + lost,
+      ]);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await exit;
+      local.closeAllConnections();
+      local.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30000,
+);
+
+it.runIf(process.platform !== "win32")(
+  "releases a failed Kaggle build with its exact private kernel ID",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cllm-build-"));
+    const events = createServer((_req, res) => res.end());
+
+    try {
+      const bin = join(root, "kaggle.mjs");
+      await copyFile("tests/fixtures/kaggle.mjs", bin);
+      await chmod(bin, 0o700);
+      const token = join(root, "access_token");
+      await writeFile(token, "\uFEFFKGAT_fixture\n", "utf16le");
+
+      const cfg = {
+        accounts: [{ name: "kg1", provider: "kaggle", user: "fixture", access_token: token }],
+        kaggle_bin: bin,
+        rendezvous_secret: "fixture-secret",
+        ntfy_server: "http://127.0.0.1:" + (await listen(events)),
+        default_model: "validate-3b",
+      };
+
+      await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
+      await expect(
+        promisify(execFile)(process.execPath, ["dist/cli.js", "cache", "kg1"], {
+          env: { ...process.env, HOME: root, CLLM_ROOT: root, KAGGLE_KEY: "unrelated" },
+          timeout: 12000,
+        }),
+      ).rejects.toMatchObject({ stderr: expect.stringContaining("GPU build failed") });
+      expect((await readFile(join(root, "actions"), "utf8")).trim().split("\n")).toEqual([
+        "push fixture/cllm-build-cache",
+        "status fixture/cllm-build-cache",
+        "delete fixture/cllm-build-cache",
+      ]);
+      await expect(readFile(join(root, "state", "kg1.session"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      events.closeAllConnections();
+      events.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  16000,
+);

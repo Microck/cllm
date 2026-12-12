@@ -4,7 +4,15 @@ import base64, http.client, json, sys, threading, time, types, pathlib
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from kernel_loader import load_kernel, llama_argv
+from importlib.util import module_from_spec, spec_from_file_location
+
+
+def load_kernel(model, key="cllm-testkey"):
+    spec = spec_from_file_location("cllm_media", pathlib.Path(__file__).parents[1] / "kernel" / "media.py")
+    mod = module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.CFG = dict(model, model_key="test-model", model_hf=model["hf"], api_key=key)
+    return mod
 
 KEY = "cllm-testkey"
 IMG = {"hf": "acme/img", "runtime": "diffusers", "kind": "image", "vram_gb": 8,
@@ -78,13 +86,6 @@ def image_api():
     mod, rt, srv = start(IMG, pipe)
     yield Api(srv), rt, pipe
     srv.shutdown()
-
-
-def test_render_config_carries_runtime():
-    mod = load_kernel(IMG)
-    assert mod.RUNTIME == "diffusers" and mod.CFG["kind"] == "image" and mod.CFG["opts"]["steps"] == 4
-    assert mod.MODEL_ID == "acme/img"                     # no ':None'
-    assert load_kernel("qwen3.6-35b-abliterated").RUNTIME == "llama.cpp"
 
 
 def test_health_open_models_need_key(image_api):
@@ -458,12 +459,12 @@ def test_warmup_runs_one_step(fake_libs):
 
 def test_start_diffusers_serves_on_internal_port(fake_libs, monkeypatch):
     mod = load_kernel(IMG, key=KEY)
-    mod.LLAMA_PORT = 18231
+    mod.LLAMA_PORT = 0
     mod.ensure_packages = lambda kind, extra=(): []
     h = mod.start_diffusers()
     try:
         assert h.poll() is None
-        st, body = Api(types.SimpleNamespace(server_address=("", 18231))).call("GET", "/v1/models")
+        st, body = Api(h.srv).call("GET", "/v1/models")
         assert st == 200
         h.terminate(); time.sleep(0.3)
         assert h.poll() == 1
@@ -486,13 +487,6 @@ def test_ensure_packages_installs_missing_but_never_torch(monkeypatch):
     assert mod.ensure_packages("image") == [] and ran == []        # nothing missing: no pip at all
     mod._diffusers_too_old = lambda: True
     assert mod.ensure_packages("image") == ["diffusers>=0.33"]
-
-
-# ---- the llama.cpp path must not change --------------------------------------------------------
-def test_llama_argv_unchanged():
-    golden = json.loads((pathlib.Path(__file__).parent / "golden" / "llama_argv.json").read_text(encoding="utf-8"))
-    for key, argv in golden.items():
-        assert llama_argv(key) == argv, key
 
 
 # ---- diffusers memory optimizations ------------------------------------------------------------
@@ -1333,3 +1327,4 @@ def test_model_that_cannot_take_an_image_says_so(monkeypatch):
         assert st == 400 and "cannot start from an image" in json.dumps(body)
     finally:
         srv.shutdown()
+

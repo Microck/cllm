@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 (2026-12-12)
+
+- **Breaking change.** The CLI and gateway now run on Node.js 22.19 or newer. The npm package includes both `cllm` and `claude-cllm` and no longer installs a Python gateway. Provider CLIs and remote GPU engines still have their own dependencies.
+- Stop existing GPUs and the old gateway before upgrading. If you installed a login service, remove it with the old version and reinstall it with `cllm install-service` after upgrading.
+- Run `cllm down` after a crash to release the recorded provider sessions. Failed Kaggle cache builds also release their kernels.
+- Use `cllm doctor` to check tool calls on the OpenAI and Anthropic endpoints. The model guide includes a Qwen3 4B configuration tested on a Colab T4.
+
 ## 0.7.2 (2026-12-11)
 
 - A custom engine counts as up once it answers a one-token chat request. Tintero answers `/health` while the model

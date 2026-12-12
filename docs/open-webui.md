@@ -1,49 +1,7 @@
-# Using cllm with Open WebUI
+# Open WebUI
 
-[Open WebUI](https://docs.openwebui.com/) can use `cllm` as an OpenAI-compatible backend.
+Start `cllm serve` and connect [Open WebUI](https://docs.openwebui.com/) to the OpenAI API at `http://127.0.0.1:8080/v1`. Choose model `cllm`.
 
-## 1. Start cllm
+If you run Open WebUI inside Docker, the container's loopback address belongs to the container. Use the [Compose example](../webui/docker-compose.yml), replace the API key placeholder with your generated `gateway_api_key` and set `relay_host` to an address the container can reach. Restart the gateway after changing its address. Keep the Compose file containing the key private.
 
-```bash
-cllm
-```
-
-This starts the local relay on `http://127.0.0.1:8080`.
-
-## 2. Run Open WebUI
-
-### Windows and macOS (Docker Desktop)
-
-```bash
-docker run -d -p 3000:8080 \
-  -v open-webui:/app/backend/data \
-  --name open-webui \
-  ghcr.io/open-webui/open-webui:main
-```
-
-Inside a container, `127.0.0.1` refers to the container itself. Docker Desktop provides `host.docker.internal` so Open WebUI can reach the relay on your machine.
-
-### Linux (Docker Engine)
-
-```bash
-docker run -d --network=host -e PORT=3000 \
-  -v open-webui:/app/backend/data \
-  --name open-webui \
-  ghcr.io/open-webui/open-webui:main
-```
-
-Host networking lets Open WebUI reach cllm at `127.0.0.1`. Setting `PORT=3000` keeps Open WebUI off port `8080`, which cllm already uses.
-
-## 3. Connect Open WebUI to cllm
-
-1. Open Open WebUI in your browser (`http://localhost:3000`).
-2. Go to **Settings → Connections → OpenAI API**.
-3. Set the base URL and key:
-   - **URL (Docker Desktop on Windows or macOS):** `http://host.docker.internal:8080/v1`
-   - **URL (Linux with host networking, or Open WebUI running natively):** `http://127.0.0.1:8080/v1`
-   - **API Key:** `sk-cllm-local`
-4. Save the connection.
-
-## 4. Pick the model and chat
-
-Select the `cllm` model in a new chat and send a message. The first request starts the Kaggle GPU notebook if one is not already running.
+Start the container with `docker compose up -d` from the `webui` directory. The example uses `http://host.docker.internal:8080/v1` for its API connection. Open `http://localhost:3000` in your browser. The example disables WebUI authentication, so restrict its published port to loopback.

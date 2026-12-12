@@ -10,8 +10,6 @@ logs/
 media/
 # environments / binaries
 .venv/
-.webui-venv/
-bin/cloudflared
 __pycache__/
 *.pyc
 webui/data/
@@ -25,25 +23,15 @@ llamacpp/
 scratch/
 .pytest_cache/
 *.log
-experiments/video_swap/inswapper_128.onnx*
-experiments/video_swap/out/
-experiments/video_swap/kaggle/out/
 *.mp4
 *.err
 config.yaml.bak*
 *.bak
-kaggle_accounts/
-.venv/
 
 # experiments, research and local scratch never ship
 experiments/
 research_notes/
 engines/
-benchmarks/*
-!benchmarks/benchmark_big_swarm_models.py
-swarm/benchmarks/*
-!swarm/benchmarks/__init__.py
-!swarm/benchmarks/benchmark_big_swarm_models.py
 *.ipynb
 *.gguf
 *.safetensors
@@ -62,3 +50,7 @@ AGENTS.md
 .agents/
 .claude/
 skills-lock.json
+
+node_modules/
+dist/
+coverage/

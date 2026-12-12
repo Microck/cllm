@@ -1,101 +1,62 @@
-# cllm — Kaggle GPU as a local LLM gateway. Single source of truth.
-# `cllm init` writes this file for you. Edit values here; `cllm` reads it at runtime
-# (most settings hot-reload; restart `cllm serve` after changing ports).
-
-# ---- Kaggle accounts (rotation pool) ----------------------------------------
-# Use your own Kaggle account(s) and follow Kaggle's Terms of Service (kaggle.com/terms): Kaggle allows one
-# account per person. Extra entries are for accounts you are entitled to use (for example a teammate's, with
-# their permission); adding them is your responsibility.
-# One entry per Kaggle account, in rotation order. The orchestrator round-robins and skips
-# dead/quota'd ones. Credentials, first match wins:
-#   kaggle_json: /path/to/kaggle.json     the file downloaded from kaggle.com > Settings > API
-#   kaggle_config_dir: /path/to/dir       a directory containing kaggle.json (KAGGLE_CONFIG_DIR)
-#   kaggle_home: /path/to/home            a dir containing .kaggle/access_token (Bearer KGAT_ token,
-#                                         -> KAGGLE_API_TOKEN per call; no wrapper needed, Windows-safe)
-#   access_token: /path/to/token/file     a file containing a KGAT_ Bearer token
-#   (none)  a legacy wrapper script named like the account (kg1..kgN on PATH or ~/.local/bin)
-#
-# Runtime provider per account (`provider:`; an entry without one is a Kaggle account):
-#   colab   one GPU per launch through the colab CLI (google-colab-cli, signed in once). Optional `auth: adc|oauth2`
-#           (the CLI's --auth) and `gpu: T4|L4|A100|H100|G4` (default L4). Uses Colab compute units, not Kaggle quota. `cllm init` adds it by
-#           default. POSIX hosts only (OpenSSH).
-#   kaggle  two T4s per launch, 30 h per week per phone-verified account (the credentials below)
-#   - {name: colab, provider: colab, auth: adc}
-# runtime: colab|kaggle picks which accounts may launch; the others stay idle. Unset: colab when a Colab account
-# exists, else kaggle.
-# runtime: kaggle
+# Run cllm init to generate private keys. Use this file as a reference.
+runtime: colab
 accounts:
-  - {name: kg1, user: your-kaggle-username, kaggle_json: ~/.kaggle/kaggle.json}
-  - {name: kg2, user: teammate-username, kaggle_json: ~/.kaggle/kaggle-2.json}   # optional: an account you may use
+  - name: colab
+    provider: colab
+    gpu: L4
+    auth: oauth2
+  # - name: kg1
+  #   provider: kaggle
+  #   user: your-kaggle-username
+  #   kaggle_json: ~/.kaggle/kaggle.json
 
-# kaggle_bin: /path/to/kaggle   # optional: auto-detected next to cllm / on PATH
-kernel_slug: cllm-server        # stable slug per account; re-push = relaunch
+default_model: qwen4-35b-a3b-cyber
+# default_image_model: sdxl-turbo
+# default_video_model: wan2.1-i2v-14b
+# hf_token: use-a-read-only-token-for-gated-models
+kernel_slug: cllm-server
+session_seconds: 39600
+prelaunch_lead_seconds: 1500
+health_interval_seconds: 30
+health_fail_limit: 3
+desired_pool: 0
 
-# ---- Serving --------------------------------------------------------------
-default_model: qwen3.6-35b-abliterated
-gateway_api_key: sk-change-me                # required from any non-local caller (tunnel, LAN); 127.0.0.1 needs none
-# hf_token: hf_...                          # optional HuggingFace read token: gated repos for `cllm add` and kernel downloads
-# default_image_model: sdxl-turbo           # optional: which model answers /v1/images/generations when "model" is omitted
-# default_video_model: wan2.1-i2v-14b        # same for /v1/videos/generations
-desired_pool: 0                     # how many models to keep running at all times (0 = manual).
-                                    # Set to 1+ (or `cllm watch --size N`) and the supervisor keeps that many up and
-                                    # auto-rotates them before the 12h cap — a 24/7 endpoint, hands-off.
-session_seconds: 39600              # 11h — leave headroom under the 12h hard cap
-prelaunch_lead_seconds: 1500        # pre-launch replacement 25 min before expiry (absorbs queue wait)
-health_interval_seconds: 30         # how often the orchestrator pings the active backend
-health_fail_limit: 3                # consecutive failures before failover
-
-# ---- Resource manager (autoscale) --------------------------------------------
-# Kaggle kernels are servers, conversations are clients. With autoscale on, a request for a
-# model that isn't running starts it (the request waits, kept alive), parallel sessions add
-# backends, queued accounts are hedged on the next-best account, idle backends are stopped.
 autoscale:
   enabled: true
-  min_backends: 0               # keep this many of the default model up regardless
-  max_backends: 6               # most GPU kernels at once (swarm capacity across accounts)
-  spare_backends: 1             # hot standby ready to absorb sub-agent bursts without cold starts
-  sessions_per_backend: 2       # llama-server slots per backend
-  idle_stop_minutes: 25         # stop a backend nobody used for this long (spins down swarm workers to save quota)
-  queue_timeout_seconds: 240    # launch not running after this -> hedge on another account
-  max_wait_seconds: 1200        # how long a request may wait for a backend to start
+  max_backends: 6
+  sessions_per_backend: 2
+  slots_per_backend: 2
+  idle_stop_minutes: 25
+  session_active_seconds: 900
+  queue_timeout_seconds: 240
+  manual_queue_timeout_minutes: 120
+  load_timeout_minutes: 25
+  max_wait_seconds: 1200
+  min_quota_hours: 1.5
+  fail_cooldown_minutes: 20
+  max_queued_per_model: 2
+  spare_backends: 1
 
-# ---- Local endpoints ------------------------------------------------------
-update_check: true                  # check PyPI for a newer cllm once a day (no data sent); `cllm update` upgrades
 relay_host: 127.0.0.1
-relay_port: 8080                    # the stable endpoint everything local points at
-litellm_enabled: false              # OPTIONAL LiteLLM proxy (pip install 'cllm[litellm]'): off = OpenAI clients use the relay directly
-litellm_port: 4000                  # only used when litellm_enabled
-remote_enabled: false               # true: `cllm serve` keeps a public cloudflared tunnel up (downloaded on demand)
-
-# Optional last-resort fallback: a llama-server you run yourself on this machine. When enabled and no Kaggle
-# backend is up, requests go there instead of failing.
+relay_port: 8080
+gateway_api_key: sk-change-me
+remote_enabled: false
+litellm_enabled: false
+litellm_port: 4000
 local_fallback:
-  enabled: false                    # true only if you run your own llama-server at the url below
+  enabled: false
   url: http://127.0.0.1:8081
-  api_key: sk-local
 
-# ---- URL handoff (Kaggle notebook -> your PC) -----------------------------
-# Only kernel status and the tunnel URL travel here (prompts never do; the backend API key never does).
-#   ntfy (default, zero setup): messages are encrypted and authenticated with rendezvous_secret before they are
-#        posted to unguessable ntfy topics, so the relay sees random bytes and forged messages are dropped.
-#        ntfy.sh is free and needs no account; set ntfy_server to use your own ntfy instance instead.
-#   gist: a private GitHub Gist you own. Needs a classic token with only the gist scope, which is then baked
-#        into each kernel. `cllm init --github-token <token>` sets it up.
+# cllm init generates the shared secret for encrypted announcements.
 rendezvous: ntfy
-rendezvous_secret: CHANGE_ME_GENERATED_BY_CLLM_INIT
-# ntfy_server: https://ntfy.sh
-# gist_id: YOUR_PRIVATE_GIST_ID
-# gist_user: YOUR_GITHUB_USER
-# gist_token: ghp_YOUR_GIST_SCOPED_TOKEN
+ntfy_server: https://ntfy.sh
+# rendezvous_secret: ...
+# gist_id: ...
+# gist_token: ...
 
-# ---- Tunnel ---------------------------------------------------------------
-tunnel: cloudflared                 # Kaggle -> PC: zero-config quick tunnel (random trycloudflare URL, no account)
-
-# ---- cllm-swarm: Distributed MoE Pipeline ---------------------------------
-# Enables multi-account pipeline parallelism across 6-8 Kaggle nodes for 200B-671B models.
+# The experimental hub requires its own access key.
 swarm:
-  enabled: false                      # enable to orchestrate multi-node pipeline rings
-  hub_url: ""                         # GCP us-central1 e2-micro hub URL (leave empty for Cloudflare WAN mesh fallback)
-  push_min_gap: 5                     # seconds between multi-node account launches (bypasses 20s single-node gap)
-  max_hop_rtt_ms: 35.0                # evict node and hedge onto spare account if hub RTT exceeds threshold
-  speculative_draft_depth: 5          # draft depth K for speculative verification (5 for GCP hub, 8 for WAN)
+  enabled: false
+  # hub_url: https://hub.example.org
+  # hub_key: ...
+  spec_k: 6
