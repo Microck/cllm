@@ -37,7 +37,13 @@ const xml = (value: string) =>
 const label = "com.cllm.serve";
 const serviceQuote = (s: string) => JSON.stringify(s.replaceAll("%", "%%"));
 
-export function serviceFile(os: string, root: string, node: string, script: string, path: string) {
+export function serviceFile(
+  os: "linux" | "darwin",
+  root: string,
+  node: string,
+  script: string,
+  path: string,
+) {
   if (os === "linux")
     return `[Unit]
 Description=cllm model gateway
@@ -55,8 +61,7 @@ TimeoutStopSec=90
 WantedBy=default.target
 `;
 
-  if (os === "darwin")
-    return `<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string><string>serve</string></array>
@@ -65,7 +70,9 @@ WantedBy=default.target
 <key>StandardOutPath</key><string>${xml(root)}/logs/serve.log</string>
 <key>StandardErrorPath</key><string>${xml(root)}/logs/serve.log</string>
 </dict></plist>`;
+}
 
+function windowsTask(root: string, node: string, script: string) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
@@ -87,6 +94,9 @@ export const service = Effect.fn("service.install")(function* (opts: Install) {
   const fs = yield* FileSystem.FileSystem;
   const os = platform();
 
+  if (os !== "linux" && os !== "darwin" && os !== "win32")
+    return yield* problem("Unsupported service manager. Run cllm serve.");
+
   const file =
     os === "linux"
       ? path.join(home.home, ".config", "systemd", "user", "cllm.service")
@@ -94,26 +104,22 @@ export const service = Effect.fn("service.install")(function* (opts: Install) {
         ? path.join(home.home, "Library", "LaunchAgents", label + ".plist")
         : home.file("state", "cllm-task.xml");
 
-  const content = serviceFile(
-    os,
-    home.root,
-    process.execPath,
-    home.asset("dist", "cli.js"),
-    yield* Config.String("PATH"),
-  );
-
-  if (opts.print) return yield* Console.log(content);
-
-  if (opts.uninstall) {
+  if (opts.uninstall && !opts.print) {
     if (!(yield* fs.exists(file))) return;
     const installed = yield* fs.readFileString(file);
     const expected = os === "linux" ? serviceQuote("CLLM_ROOT=" + home.root) : xml(home.root);
 
     if (!installed.includes(expected))
       return yield* problem(`The login service belongs to another configuration. Check ${file}.`);
-  }
+  } else {
+    const script = home.asset("dist", "cli.js");
 
-  if (!opts.uninstall) {
+    const content =
+      os === "win32"
+        ? windowsTask(home.root, process.execPath, script)
+        : serviceFile(os, home.root, process.execPath, script, yield* Config.String("PATH"));
+
+    if (opts.print) return yield* Console.log(content);
     yield* home.prepare();
     yield* atomicWrite(file, content);
   }
@@ -136,7 +142,7 @@ export const service = Effect.fn("service.install")(function* (opts: Install) {
 
       if (!opts.uninstall && !opts.noStart)
         yield* checked({ bin: "launchctl", args: ["bootstrap", domain, file] });
-    } else if (os === "linux") {
+    } else {
       if (!opts.uninstall) yield* checked({ bin: "systemctl", args: ["--user", "daemon-reload"] });
       yield* checked({
         bin: "systemctl",
@@ -147,7 +153,7 @@ export const service = Effect.fn("service.install")(function* (opts: Install) {
           "cllm.service",
         ],
       });
-    } else return yield* problem("Unsupported service manager. Run cllm serve.");
+    }
   });
 
   yield* register();

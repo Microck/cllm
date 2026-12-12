@@ -66,7 +66,15 @@ try {
     assert.ok(existsSync(join(installed, file)), file);
   assert.ok(!existsSync(join(installed, "gateway")));
   assert.match(await run("--help"), /ensure-serve/);
-  await run("init", "--non-interactive", "--provider", "colab", "--colab-gpu", "T4", "--no-network");
+  await run(
+    "init",
+    "--non-interactive",
+    "--provider",
+    "colab",
+    "--colab-gpu",
+    "T4",
+    "--no-network",
+  );
   const config = parse(get("config.yaml"));
   assert.equal(config.accounts[0].gpu, "T4");
   assert.equal(await run("model", "validate-3b"), "validate-3b");
@@ -80,7 +88,10 @@ try {
     parse(get("litellm/config.yaml")).general_settings.master_key,
     config.gateway_api_key,
   );
-  await run("install-service", "--print");
+  const service = await run("install-service", "--print");
+
+  if (process.platform === "win32") assert.match(service, /<LogonTrigger>/);
+  else assert.match(service, /PATH/);
   await run("uninstall", "--dry-run");
   assert.equal(parse(get("config.yaml")).default_model, "validate-3b");
   const socket = createServer();
