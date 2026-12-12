@@ -25,7 +25,7 @@ switch (action) {
 
   case "status":
     assert.deepEqual(args, [ref]);
-    console.log(`${ref} has status "KernelWorkerStatus.ERROR"`);
+    process.stdout.write(`${ref} has status "KernelWorkerStatus.ERROR"\n`);
     break;
   case "delete":
     assert.deepEqual(args, [ref, "-y"]);

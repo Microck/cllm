@@ -42,7 +42,7 @@ export interface Conversation {
 }
 
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
-export const week = (now: number) => Math.floor((now + 3 * 86400) / 604800);
+export const week = (now: number) => Math.floor((now + 3 * 86_400) / 604_800);
 
 const weeklySeconds = 30 * 3600;
 const used = (h: History | undefined, now: number) => (h?.week === week(now) ? h.spent : 0);
@@ -54,8 +54,11 @@ export function usageAfter(
   now: number,
   exhausted: boolean,
 ) {
-  if (exhausted) return weeklySeconds;
-  const monday = week(now) * 604800 - 3 * 86400;
+  if (exhausted) {
+    return weeklySeconds;
+  }
+
+  const monday = week(now) * 604_800 - 3 * 86_400;
 
   return used(h, now) + Math.max(0, now - Math.max(monday, booted ?? now));
 }
@@ -115,12 +118,16 @@ export function resolveRequest(
   kind: Model["kind"],
   c: Settings,
   models: Catalog,
-  running: readonly string[],
+  running: ReadonlyArray<string>,
 ) {
-  if (models.has(key)) return models.get(key)?.target;
+  if (models.has(key)) {
+    return models.get(key)?.target;
+  }
 
   if (kind !== "chat") {
-    if (key && key !== "cllm") return;
+    if (key && key !== "cllm") {
+      return;
+    }
 
     return (
       (kind === "image" ? c.default_image_model : c.default_video_model) ??
@@ -136,11 +143,16 @@ export function resolveRequest(
         ? "qwen3.8-27b"
         : "");
 
-  if (models.has(alias)) return alias;
+  if (models.has(alias)) {
+    return alias;
+  }
+
   const chat = running.filter((k) => models.get(k)?.kind === "chat");
   const counts = new Map<string, number>();
 
-  for (const name of chat) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const name of chat) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
 
   return chat.includes(c.default_model)
     ? c.default_model
@@ -164,11 +176,17 @@ export class Demand {
   updateWaiting(key: string, change: number) {
     const count = (this.waiting.get(key) ?? 0) + change;
 
-    if (count) this.waiting.set(key, count);
-    else this.waiting.delete(key);
+    if (count) {
+      this.waiting.set(key, count);
+    } else {
+      this.waiting.delete(key);
+    }
   }
   record(key: string, model: string, big: boolean, now: number) {
-    if (!key) return;
+    if (!key) {
+      return;
+    }
+
     const session = this.sessions.get(key) ?? { model, first: now, last: now, requests: 0, big };
     session.last = now;
     session.requests++;
@@ -181,14 +199,17 @@ export class Demand {
     const current = [];
 
     for (const [key, s] of this.sessions) {
-      if (now - s.last > window && !this.active.has(key)) this.sessions.delete(key);
-      else if (s.big || s.requests >= 3) current.push(s);
+      if (now - s.last > window && !this.active.has(key)) {
+        this.sessions.delete(key);
+      } else if (s.big || s.requests >= 3) {
+        current.push(s);
+      }
     }
 
     return current;
   }
   choose(
-    backends: readonly Backend[],
+    backends: ReadonlyArray<Backend>,
     session: Conversation | undefined,
     now: number,
     c: Settings,
@@ -201,15 +222,24 @@ export class Demand {
         b.endpoint.inflight < (b.model.kind === "chat" ? c.autoscale.slots_per_backend : 1),
     );
 
-    if (!ranked.length) return;
-    const participants = new Map<string, Conversation[]>();
+    if (!ranked.length) {
+      return;
+    }
+
+    const participants = new Map<string, Array<Conversation>>();
 
     for (const s of this.current(c.autoscale.session_active_seconds, now)) {
-      if (!s.backend) continue;
+      if (!s.backend) {
+        continue;
+      }
+
       const group = participants.get(s.backend);
 
-      if (group) group.push(s);
-      else participants.set(s.backend, [s]);
+      if (group) {
+        group.push(s);
+      } else {
+        participants.set(s.backend, [s]);
+      }
     }
 
     const members = (b: Backend) => participants.get(b.endpoint?.label ?? "") ?? [];
@@ -217,43 +247,58 @@ export class Demand {
     ranked.sort((a, b) => Number(expiring(a, now)) - Number(expiring(b, now)) || load(a) - load(b));
     const first = ranked[0];
 
-    if (!first || !session?.backend) return first?.endpoint;
+    if (!first || !session?.backend) {
+      return first?.endpoint;
+    }
+
     const mine = ranked.find((b) => b.endpoint?.label === session.backend);
 
-    if (!mine) return first.endpoint;
+    if (!mine) {
+      return first.endpoint;
+    }
+
     const own = members(mine);
 
     if (
       own.length > c.autoscale.sessions_per_backend &&
       members(first).length < c.autoscale.sessions_per_backend &&
       own.every((s) => s.first <= session.first)
-    )
+    ) {
       return first.endpoint;
+    }
 
     return mine.endpoint;
   }
 }
 
-function unhealthy(b: Backend, group: readonly Backend[], now: number, c: Settings) {
+function unhealthy(b: Backend, group: ReadonlyArray<Backend>, now: number, c: Settings) {
   const p = c.autoscale;
 
-  if (b.failures >= (c.health_fail_limit ?? 3)) return true;
+  if (b.failures >= (c.health_fail_limit ?? 3)) {
+    return true;
+  }
 
-  if (b.booted !== undefined)
+  if (b.booted !== undefined) {
     return remaining(b, now) <= 0 || (!b.ready && now - b.booted > p.load_timeout_minutes * 60);
+  }
+
   const age = now - b.started;
 
-  if (age > p.manual_queue_timeout_minutes * 60) return true;
+  if (age > p.manual_queue_timeout_minutes * 60) {
+    return true;
+  }
 
-  if (b.manual) return false;
+  if (b.manual) {
+    return false;
+  }
 
   return age > p.queue_timeout_seconds && group.some((other) => other !== b && other.booted);
 }
 
 function retire(
   c: Settings,
-  group: Backend[],
-  sessions: Conversation[],
+  group: Array<Backend>,
+  sessions: Array<Conversation>,
   waiting: number,
   floor: number,
   now: number,
@@ -268,12 +313,24 @@ function retire(
     if (unhealthy(b, group, now, c)) {
       stop.add(b);
 
-      if (b.endpoint) serving--;
+      if (b.endpoint) {
+        serving--;
+      }
+
       continue;
     }
 
-    if (!p.enabled || !b.endpoint || b.endpoint.inflight || waiting || serving <= floor || b.stage)
+    if (
+      !p.enabled ||
+      !b.endpoint ||
+      b.endpoint.inflight ||
+      waiting ||
+      serving <= floor ||
+      b.stage
+    ) {
       continue;
+    }
+
     const idle = p.idle_stop_minutes > 0 && now - b.endpoint.lastUsed >= p.idle_stop_minutes * 60;
 
     const replaced =
@@ -292,8 +349,8 @@ function retire(
 
 function desired(
   model: Model,
-  ready: Backend[],
-  sessions: Conversation[],
+  ready: Array<Backend>,
+  sessions: Array<Conversation>,
   waiting: number,
   policy: Settings["autoscale"],
   now: number,
@@ -302,7 +359,9 @@ function desired(
   const capacity = model.kind === "chat" ? policy.sessions_per_backend : 1;
   const hot = sessions.some((s) => now - s.first >= 600) ? policy.spare_backends : 0;
 
-  if (busy) return Math.ceil(Math.max(busy, sessions.length) / capacity) + hot;
+  if (busy) {
+    return Math.ceil(Math.max(busy, sessions.length) / capacity) + hot;
+  }
 
   return ready.some(
     (b) => expiring(b, now) && sessions.some((s) => s.backend === b.endpoint?.label),
@@ -313,14 +372,14 @@ function desired(
 
 export function plan(
   c: Settings,
-  backends: readonly Backend[],
+  backends: ReadonlyArray<Backend>,
   demand: Demand,
   models: Catalog,
   now: number,
 ) {
   const policy = c.autoscale;
   const stop = new Set<Backend>();
-  const launch: Model[] = [];
+  const launch: Array<Model> = [];
   const active = demand.current(policy.session_active_seconds, now);
 
   const keys = new Set([
@@ -337,13 +396,21 @@ export function plan(
     const floor = key === c.default_model ? policy.min_backends : 0;
     const ready = retire(c, group, sessions, waiting, floor, now, stop);
 
-    if (!policy.enabled || !model || model.runtime === "swarm") continue;
+    if (!policy.enabled || !model || model.runtime === "swarm") {
+      continue;
+    }
+
     const target = Math.max(floor, desired(model, ready, sessions, waiting, policy, now));
     const viable = ready.filter((b) => !expiring(b, now)).length;
     const pending = group.filter((b) => !b.endpoint && !stop.has(b));
 
     if (viable >= target) {
-      for (const b of pending) if (!b.manual && !b.replace) stop.add(b);
+      for (const b of pending) {
+        if (!b.manual && !b.replace) {
+          stop.add(b);
+        }
+      }
+
       continue;
     }
 
@@ -361,8 +428,9 @@ export function plan(
       let i = 0;
       i < missing && launch.length + backends.length - stop.size < policy.max_backends;
       i++
-    )
+    ) {
       launch.push(model);
+    }
   }
 
   return { stop, launch };

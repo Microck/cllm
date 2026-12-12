@@ -24,12 +24,13 @@ await import("./${entry}.js");
   );
 }
 
-for (const name of ["effect", "ws", "yaml"])
+for (const name of ["effect", "ws", "yaml"]) {
   await copyFile(`node_modules/${name}/LICENSE`, `dist/LICENSE-${name}`);
+}
 
 // Notebooks receive just this file and run without a node_modules directory.
 await build({
   input: "src/worker/main.ts",
   platform: "node",
-  output: { file: "dist/worker/main.js", format: "esm" },
+  output: { file: "dist/worker/main.js", format: "esm", minify: true },
 });

@@ -1,6 +1,7 @@
-import { ConfigProvider, Layer, Console, Effect, Option, Schema as S } from "effect";
+import { Console, Effect, Option, Schema as S } from "effect";
 import { Argument as A, Command as C, Flag as F } from "effect/cli";
-import { gpuNames, tools, Home, problem, type Model, type Settings } from "./config.js";
+import { gpuNames, tools, Home, problem } from "./config.js";
+import type { Model, Settings } from "./config.js";
 import { ensure, main, manage, request, showStatus, version } from "./runtime.js";
 import { accounts, cache, kstatus } from "./accounts.js";
 import { doctor, service, tunnel, uninstall, update } from "./operations.js";
@@ -168,16 +169,7 @@ const commands = [
     (o) => {
       const run = configured((c) => server(c, !o.noSupervisor, o.remote));
 
-      return o.root
-        ? run.pipe(
-            Effect.provide(Layer.fresh(Home.layer)),
-            Effect.provide(
-              ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ CLLM_ROOT: o.root }), {
-                asPrimary: true,
-              }),
-            ),
-          )
-        : run;
+      return o.root ? run.pipe(Effect.provide(Home.at(o.root))) : run;
     },
   ).pipe(describe("Serve the gateway and manage GPU lifetimes")),
   C.make("relay", {}, () => configured((c) => server(c, false))).pipe(
@@ -221,7 +213,10 @@ const commands = [
     configured((c) =>
       Effect.gen(function* () {
         if (o.size !== undefined) {
-          if (o.size < 0) return yield* problem("Pool size cannot be negative");
+          if (o.size < 0) {
+            return yield* problem("Pool size cannot be negative");
+          }
+
           yield* (yield* Home).edit([[["desired_pool"], o.size]]);
         }
 
@@ -238,14 +233,20 @@ const commands = [
       configured(() =>
         Effect.gen(function* () {
           const home = yield* Home;
-          const changes: [string[], unknown][] = [];
+          const changes: Array<[Array<string>, unknown]> = [];
 
-          if (Option.isSome(o.mode))
+          if (Option.isSome(o.mode)) {
             changes.push([["autoscale", "enabled"], o.mode.value === "on"]);
+          }
 
-          if (o.max !== undefined) changes.push([["autoscale", "max_backends"], o.max]);
+          if (o.max !== undefined) {
+            changes.push([["autoscale", "max_backends"], o.max]);
+          }
 
-          if (changes.length) yield* home.edit(changes);
+          if (changes.length) {
+            yield* home.edit(changes);
+          }
+
           yield* Console.log(JSON.stringify((yield* home.load()).autoscale, null, 2));
         }),
       ),
@@ -291,10 +292,14 @@ const commands = [
         if (key) {
           const selected = (yield* home.catalog()).get(key);
 
-          if (!selected) return yield* problem(`Unknown model ${key}`);
+          if (!selected) {
+            return yield* problem(`Unknown model ${key}`);
+          }
 
-          if (selected.kind !== "chat")
+          if (selected.kind !== "chat") {
             return yield* problem("Default model must be a chat model.");
+          }
+
           const field = "default_model";
           yield* home.edit([[[field], key]]);
         }

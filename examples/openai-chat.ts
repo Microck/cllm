@@ -13,5 +13,8 @@ const stream = await client.chat.completions.create({
   stream: true,
 });
 
-for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta.content ?? "");
+for await (const chunk of stream) {
+  process.stdout.write(chunk.choices[0]?.delta.content ?? "");
+}
+
 process.stdout.write("\n");

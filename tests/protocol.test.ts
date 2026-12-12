@@ -1,15 +1,16 @@
 import { it } from "@effect/vitest";
 import { expect } from "vitest";
 import { Effect, Stream } from "effect";
-import { type Json, Reply, affinity, asStream, events, frame, repeating } from "../src/protocol.js";
+import { Reply, affinity, asStream, events, frame, repeating } from "../src/protocol.js";
+import type { Json } from "../src/protocol.js";
+
+const tool = (args: string) =>
+  frame({
+    choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args } }] } }],
+  });
 
 it.effect("joins split UTF-8 bytes and tool arguments across SSE events", () =>
   Effect.gen(function* () {
-    const tool = (args: string) =>
-      frame({
-        choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args } }] } }],
-      });
-
     const wire =
       ": keep-alive\r\n\r\n" +
       tool('{"city":"') +
@@ -25,7 +26,9 @@ it.effect("joins split UTF-8 bytes and tool arguments across SSE events", () =>
     yield* events(Stream.fromIterable(bytes)).pipe(
       Stream.runForEach((event) =>
         Effect.sync(() => {
-          if (event) reply.observe(event, 1, true);
+          if (event) {
+            reply.observe(event, 1, true);
+          }
         }),
       ),
     );
@@ -46,7 +49,7 @@ it.effect("rebuilds indexed Anthropic blocks and merges usage", () =>
   Effect.gen(function* () {
     const reply = new Reply();
 
-    const chunks: Json[] = [
+    const chunks: Array<Json> = [
       { type: "message_start", message: { type: "message", usage: { input_tokens: 52 } } },
       { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
       { type: "content_block_delta", index: 0, delta: { thinking: "plan" } },
@@ -59,7 +62,10 @@ it.effect("rebuilds indexed Anthropic blocks and merges usage", () =>
       { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 6 } },
     ];
 
-    for (const item of chunks) reply.observe(item, 1, true);
+    for (const item of chunks) {
+      reply.observe(item, 1, true);
+    }
+
     expect(yield* reply.json("chat", true)).toMatchObject({
       content: [{ thinking: "plan" }, { name: "search", input: { q: "abc" } }],
       stop_reason: "tool_use",

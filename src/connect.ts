@@ -1,8 +1,10 @@
 import { Config, Console, Effect, Predicate, FileSystem, Path, Redacted } from "effect";
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { applyEdits, modify, parse } from "jsonc-parser";
+import type { ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { isMap, isSeq, parseDocument, stringify } from "yaml";
-import { atomicWrite, tools, mcpSnippet, Home, problem, type Settings } from "./config.js";
+import { atomicWrite, tools, mcpSnippet, Home, problem } from "./config.js";
+import type { Settings } from "./config.js";
 import { array, object } from "./protocol.js";
 import { Schema as S } from "effect";
 
@@ -24,7 +26,7 @@ const modelsOnly = new Set<Tool>(["aider", "qwen-code", "continue"]);
 const mcpOnly = new Set<Tool>(["agy", "gemini", "cursor"]);
 const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" } };
 
-const update = (source: string, path: (string | number)[], value: S.Json | undefined) =>
+const update = (source: string, path: Array<string | number>, value: S.Json | undefined) =>
   applyEdits(source, modify(source, path, value, format));
 
 function jsonConfig(
@@ -34,16 +36,20 @@ function jsonConfig(
   url: string,
   ctx: number,
 ) {
-  const errors: ParseError[] = [];
+  const errors: Array<ParseError> = [];
   const text = source.trim() ? source : "{}\n";
   const root = S.decodeUnknownSync(S.JsonObject)(parse(text, errors, { allowTrailingComma: true }));
 
-  if (errors.length) throw Error("Invalid JSON");
+  if (errors.length) {
+    throw Error("Invalid JSON");
+  }
 
   if (tool === "qwen-code") {
     const providers = array(object(root.modelProviders).openai);
 
-    if (providers.some((provider) => object(provider).id === "cllm")) return source;
+    if (providers.some((provider) => object(provider).id === "cllm")) {
+      return source;
+    }
 
     const entry = {
       id: "cllm",
@@ -51,8 +57,8 @@ function jsonConfig(
       envKey: "CLLM_API_KEY",
       baseUrl: url + "/v1",
       generationConfig: {
-        timeout: 1800000,
-        streamIdleTimeoutMs: 1800000,
+        timeout: 1_800_000,
+        streamIdleTimeoutMs: 1_800_000,
         maxRetries: 1,
         contextWindowSize: ctx,
       },
@@ -66,7 +72,10 @@ function jsonConfig(
 
   const section = tool === "opencode" ? (mcp ? "mcp" : "provider") : "mcpServers";
 
-  if (Object.hasOwn(object(root[section]), "cllm")) return source;
+  if (Object.hasOwn(object(root[section]), "cllm")) {
+    return source;
+  }
+
   const endpoint = url + "/mcp";
 
   const servers = {
@@ -80,13 +89,13 @@ function jsonConfig(
   const provider = {
     npm: "@ai-sdk/openai-compatible",
     name: "cllm (cloud GPU)",
-    options: { baseURL: url + "/v1", apiKey: "sk-cllm-local", timeout: 1800000 },
+    options: { baseURL: url + "/v1", apiKey: "sk-cllm-local", timeout: 1_800_000 },
     models: {
       cllm: {
         name: "cllm",
         tool_call: true,
         reasoning: true,
-        limit: { context: ctx, output: Math.min(32768, ctx) },
+        limit: { context: ctx, output: Math.min(32_768, ctx) },
       },
     },
   };
@@ -104,8 +113,9 @@ function jsonConfig(
 function continueConfig(source: string, url: string) {
   const doc = parseDocument(source);
 
-  if (doc.errors.length || (doc.contents && !isMap(doc.contents)))
+  if (doc.errors.length || (doc.contents && !isMap(doc.contents))) {
     throw Error("Invalid Continue YAML");
+  }
 
   if (!doc.contents || (isMap(doc.contents) && !doc.contents.items.length)) {
     doc.set("name", "cllm");
@@ -115,7 +125,9 @@ function continueConfig(source: string, url: string) {
 
   const models = doc.get("models");
 
-  if (doc.has("models") && !isSeq(models)) throw Error("Expected a list of models");
+  if (doc.has("models") && !isSeq(models)) {
+    throw Error("Expected a list of models");
+  }
 
   const entry = {
     name: "cllm (cloud GPU)",
@@ -131,30 +143,38 @@ function continueConfig(source: string, url: string) {
         !isMap(model) ||
         model.get("provider") !== entry.provider ||
         model.get("model") !== entry.model
-      )
+      ) {
         continue;
+      }
 
-      if (model.get("apiBase") !== entry.apiBase)
+      if (model.get("apiBase") !== entry.apiBase) {
         throw Error("Continue already uses cllm with another API base");
+      }
 
       return source;
     }
 
     models.add(doc.createNode(entry));
-  } else doc.set("models", [entry]);
+  } else {
+    doc.set("models", [entry]);
+  }
 
   return doc.toString({ lineWidth: 0 });
 }
 
-export function configure(tool: Tool, mcp: boolean, source: string, url: string, ctx = 131072) {
-  if (tool === "continue") return continueConfig(source, url);
+export function configure(tool: Tool, mcp: boolean, source: string, url: string, ctx = 131_072) {
+  if (tool === "continue") {
+    return continueConfig(source, url);
+  }
 
   if (tool === "codex") {
     const current = parseToml(source);
     const group = mcp ? "mcp_servers" : "model_providers";
     const entries = current[group];
 
-    if (Predicate.isObject(entries) && Object.hasOwn(entries, "cllm")) return source;
+    if (Predicate.isObject(entries) && Object.hasOwn(entries, "cllm")) {
+      return source;
+    }
 
     const block = mcp
       ? '[mcp_servers.cllm]\ncommand = "cllm"\nargs = ["mcp"]'
@@ -169,7 +189,10 @@ export function configure(tool: Tool, mcp: boolean, source: string, url: string,
   if (tool === "aider") {
     const doc = parseDocument(source || "{}");
 
-    if (doc.errors.length) throw Error("Invalid YAML");
+    if (doc.errors.length) {
+      throw Error("Invalid YAML");
+    }
+
     doc.set("openai-api-base", url + "/v1");
     doc.set("openai-api-key", "sk-cllm-local");
     doc.set("model", "openai/cllm");
@@ -205,12 +228,15 @@ const readClient = Effect.fn("connect.readClient")(function* (
   if (tool === "continue" && source === null) {
     const dir = path.dirname(file);
 
-    if (!(yield* fs.exists(dir))) return yield* problem("Start Continue once before setup.");
+    if (!(yield* fs.exists(dir))) {
+      return yield* problem("Start Continue once before setup.");
+    }
 
-    if (yield* fs.exists(path.join(dir, "config.json")))
+    if (yield* fs.exists(path.join(dir, "config.json"))) {
       return yield* problem(
         "Continue uses a legacy config.json. Create config.yaml in Continue first.",
       );
+    }
   }
 
   const needsContext = !mcp && (tool === "opencode" || tool === "qwen-code");
@@ -225,12 +251,17 @@ const save = Effect.fn("connect.save")(function* (
   replacement: string,
   mode: string,
 ) {
-  if (source === replacement) return;
+  if (source === replacement) {
+    return;
+  }
+
   const backup = file + ".cllm-" + mode + ".bak";
   const original = yield* read(backup);
 
-  if (original !== null)
+  if (original !== null) {
     return yield* problem(`Backup already exists at ${backup}. Undo the previous change first.`);
+  }
+
   yield* atomicWrite(backup, JSON.stringify({ original: source, written: replacement }));
   yield* atomicWrite(file, replacement);
 });
@@ -244,20 +275,28 @@ const undo = Effect.fn("connect.undo")(function* (
   const backup = file + ".cllm-" + mode + ".bak";
   const source = yield* read(backup);
 
-  if (source === null) return false;
+  if (source === null) {
+    return false;
+  }
 
-  const saved = yield* S.decodeUnknownEffect(
+  const saved = yield* S.decodeEffect(
     S.fromJsonString(S.Struct({ original: S.NullOr(S.String), written: S.String })),
   )(source);
 
   if ((yield* read(file)) !== saved.written) {
-    if (onlyMatching) return false;
+    if (onlyMatching) {
+      return false;
+    }
 
     return yield* problem(`${file} changed since setup. Review ${backup} before restoring.`);
   }
 
-  if (saved.original === null) yield* fs.remove(file);
-  else yield* atomicWrite(file, saved.original);
+  if (saved.original === null) {
+    yield* fs.remove(file);
+  } else {
+    yield* atomicWrite(file, saved.original);
+  }
+
   yield* fs.remove(backup);
 
   return true;
@@ -273,11 +312,15 @@ export const restoreClients = Effect.fn("connect.restoreClients")(function* () {
     const file = path.join(home.home, relative);
 
     // Either mode may be the outermost edit. Undo only the layer matching the current file.
-    for (const mode of ["mcp", "models", "mcp"]) yield* undo(file, mode, true);
+    for (const mode of ["mcp", "models", "mcp"]) {
+      yield* undo(file, mode, true);
+    }
 
-    for (const mode of ["mcp", "models"])
-      if (yield* fs.exists(file + ".cllm-" + mode + ".bak"))
+    for (const mode of ["mcp", "models"]) {
+      if (yield* fs.exists(file + ".cllm-" + mode + ".bak")) {
         yield* Console.warn(`Kept changes and backup for ${file}.`);
+      }
+    }
   }
 });
 
@@ -292,8 +335,9 @@ export const connect = Effect.fn("connect.tool")(function* (
   const fileFor = Effect.fn("connect.location")(function* (id: Tool) {
     const file = path.join(home.home, paths[id]);
 
-    if (id === "opencode" && !(yield* fs.exists(file)) && (yield* fs.exists(file.slice(0, -1))))
+    if (id === "opencode" && !(yield* fs.exists(file)) && (yield* fs.exists(file.slice(0, -1)))) {
       return file.slice(0, -1);
+    }
 
     return file;
   });
@@ -307,15 +351,18 @@ export const connect = Effect.fn("connect.tool")(function* (
       const names = path.sep === "\\" ? [bin + ".exe", bin + ".cmd"] : [bin];
       let installed = yield* fs.exists(id === "continue" ? path.dirname(file) : file);
 
-      if (!installed && id !== "continue")
+      if (!installed && id !== "continue") {
         for (const dir of dirs) {
           if (
-            (yield* Effect.forEach(names, (name) => fs.exists(path.join(dir, name)))).some(Boolean)
+            (yield* Effect.forEach(names, (name) => fs.exists(path.join(dir, name)), {
+              concurrency: 1,
+            })).some(Boolean)
           ) {
             installed = true;
             break;
           }
         }
+      }
 
       const mode = mcpOnly.has(id) ? "--mcp" : modelsOnly.has(id) ? "models" : "models or --mcp";
 
@@ -325,22 +372,34 @@ export const connect = Effect.fn("connect.tool")(function* (
     return;
   });
 
-  if (!tool) return yield* list();
+  if (!tool) {
+    return yield* list();
+  }
 
-  if (tool === "claude-code" && !mcp)
+  if (tool === "claude-code" && !mcp) {
     return yield* Console.log("The npm package includes claude-cllm. Run claude-cllm to use it.");
+  }
 
-  if (mcp && modelsOnly.has(tool)) return yield* problem("This tool supports model setup only.");
+  if (mcp && modelsOnly.has(tool)) {
+    return yield* problem("This tool supports model setup only.");
+  }
 
-  if (!mcp && mcpOnly.has(tool)) return yield* problem("This tool requires --mcp.");
+  if (!mcp && mcpOnly.has(tool)) {
+    return yield* problem("This tool requires --mcp.");
+  }
+
   const file = yield* fileFor(tool);
   const envFile = path.join(home.home, ".qwen", ".env");
   const mode = mcp ? "mcp" : "models";
 
   if (restore) {
-    if (!(yield* undo(file, mode))) return yield* problem(`No backup for ${file}`);
+    if (!(yield* undo(file, mode))) {
+      return yield* problem(`No backup for ${file}`);
+    }
 
-    if (tool === "qwen-code") yield* undo(envFile, mode);
+    if (tool === "qwen-code") {
+      yield* undo(envFile, mode);
+    }
 
     return yield* Console.log(`Restored ${file}`);
   }
@@ -352,14 +411,18 @@ export const connect = Effect.fn("connect.tool")(function* (
     catch: () => problem(`Cannot edit ${file}. Check its syntax and existing cllm settings.`),
   });
 
-  if (source === replacement) return yield* Console.log("cllm is already configured.");
+  if (source === replacement) {
+    return yield* Console.log("cllm is already configured.");
+  }
+
   yield* save(file, source, replacement, mode);
 
   if (tool === "qwen-code") {
     const env = yield* read(envFile);
 
-    if (!/^CLLM_API_KEY=/m.test(env ?? ""))
+    if (!/^CLLM_API_KEY=/m.test(env ?? "")) {
       yield* save(envFile, env, (env ?? "") + "\nCLLM_API_KEY=sk-cllm-local\n", mode);
+    }
   }
 
   yield* Console.log(

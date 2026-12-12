@@ -22,8 +22,8 @@ import {
   Home,
   normalize,
   problem,
-  type Settings,
 } from "./config.js";
+import type { Settings } from "./config.js";
 import { readKaggleJson, kaggleUser } from "./providers.js";
 
 const createGist = Effect.fn("config.gist")(function* (token: Redacted.Redacted<string>) {
@@ -38,8 +38,9 @@ const createGist = Effect.fn("config.gist")(function* (token: Redacted.Redacted<
 
   const res = yield* HttpClient.execute(req);
 
-  if (res.status !== 201)
+  if (res.status !== 201) {
     return yield* problem(`Could not create private gist (HTTP ${res.status})`);
+  }
 
   const gist = yield* Response.schemaBodyJson(
     S.Struct({ id: S.String, owner: S.Struct({ login: S.String }) }),
@@ -63,11 +64,13 @@ const accountFromFile = Effect.fn("accounts.fromFile")(function* ({
   const name = named?.[1] ?? `kg${index + 1}`;
 
   if ((yield* Path.Path).basename(file) === "access_token") {
-    if (offline)
+    if (offline) {
       return yield* problem(
         "Use kaggle.json for offline setup. A token requires a username lookup.",
       );
-    const account = yield* S.decodeUnknownEffect(Account)({ name, access_token: file });
+    }
+
+    const account = yield* S.decodeEffect(Account)({ name, access_token: file });
 
     return {
       ...account,
@@ -77,7 +80,7 @@ const accountFromFile = Effect.fn("accounts.fromFile")(function* ({
 
   const { username } = yield* readKaggleJson(file);
 
-  return yield* S.decodeUnknownEffect(Account)({
+  return yield* S.decodeEffect(Account)({
     name,
     user: username,
     kaggle_json: file,
@@ -88,7 +91,7 @@ interface Setup {
   provider?: Settings["runtime"];
   gpu?: (typeof gpuNames)[number];
   auth: "adc" | "oauth2";
-  accounts: readonly string[];
+  accounts: ReadonlyArray<string>;
   force: boolean;
   nonInteractive: boolean;
   noNetwork: boolean;
@@ -110,8 +113,10 @@ const selectAccounts = Effect.fn("config.selectAccounts")(function* (opts: Setup
     yield* terminal.display("Runtime, 1 for Colab or 2 for Kaggle [1] ");
     const answer = (yield* terminal.readLine).trim().toLowerCase();
 
-    if (!["", "1", "2", "colab", "kaggle"].includes(answer))
+    if (!["", "1", "2", "colab", "kaggle"].includes(answer)) {
       return yield* problem("Choose Colab or Kaggle.");
+    }
+
     provider = ["2", "kaggle"].includes(answer) ? "kaggle" : "colab";
   }
 
@@ -128,16 +133,22 @@ const selectAccounts = Effect.fn("config.selectAccounts")(function* (opts: Setup
     const file = path.join(dir, "kaggle.json");
     const token = path.join(dir, "access_token");
 
-    if (yield* fs.exists(file)) specs.push(file);
-    else if (yield* fs.exists(token)) specs.push(token);
-    else if (interactive) {
+    if (yield* fs.exists(file)) {
+      specs.push(file);
+    } else if (yield* fs.exists(token)) {
+      specs.push(token);
+    } else if (interactive) {
       yield* terminal.display("Path to kaggle.json ");
       specs.push((yield* terminal.readLine).trim());
-    } else return yield* problem("Supply --account [NAME=]PATH to your kaggle.json");
+    } else {
+      return yield* problem("Supply --account [NAME=]PATH to your kaggle.json");
+    }
   }
 
-  const accounts = yield* Effect.forEach(specs, (spec, index) =>
-    accountFromFile({ spec, index, offline: opts.noNetwork }),
+  const accounts = yield* Effect.forEach(
+    specs,
+    (spec, index) => accountFromFile({ spec, index, offline: opts.noNetwork }),
+    { concurrency: 1 },
   );
 
   if (provider === "colab") {
@@ -158,8 +169,9 @@ const selectAccounts = Effect.fn("config.selectAccounts")(function* (opts: Setup
     });
   }
 
-  if (new Set(accounts.map((a) => a.name)).size !== accounts.length)
+  if (new Set(accounts.map((a) => a.name)).size !== accounts.length) {
     return yield* problem("Duplicate account name");
+  }
 
   return { provider, accounts };
 });
@@ -170,8 +182,10 @@ export const setup = Effect.fn("config.setup")(function* (opts: Setup) {
   yield* home.prepare(false);
   const old = (yield* fs.exists(home.config)) ? yield* home.load() : undefined;
 
-  if (old?.accounts.length && !opts.force)
+  if (old?.accounts.length && !opts.force) {
     return yield* problem("Config already exists. Use --force to replace it and keep a backup.");
+  }
+
   const { provider, accounts } = yield* selectAccounts(opts);
   const key = opts.apiKey ?? old?.gateway_api_key;
 
@@ -181,14 +195,18 @@ export const setup = Effect.fn("config.setup")(function* (opts: Setup) {
     default_model: defaults[provider],
   };
 
-  if (key) Object.assign(settings, { gateway_api_key: Redacted.value(key) });
+  if (key) {
+    Object.assign(settings, { gateway_api_key: Redacted.value(key) });
+  }
 
-  if (old?.rendezvous_secret)
+  if (old?.rendezvous_secret) {
     Object.assign(settings, { rendezvous_secret: Redacted.value(old.rendezvous_secret) });
+  }
 
   if (opts.githubToken && !opts.noGist) {
-    if (opts.noNetwork && !opts.gistId)
+    if (opts.noNetwork && !opts.gistId) {
       return yield* problem("--no-network needs --gist-id for gist setup");
+    }
 
     const gist = opts.gistId
       ? { gist_id: opts.gistId, gist_user: opts.gistUser }

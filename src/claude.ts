@@ -1,16 +1,21 @@
 import { Config, Effect, Stdio } from "effect";
 import { Home, compactAt, problem, outputBudget } from "./config.js";
 import { ensure, main, request } from "./runtime.js";
-import { array, object, string, type Json } from "./protocol.js";
+import { array, object, string } from "./protocol.js";
+import type { Json } from "./protocol.js";
 import { start } from "./process.js";
 
-const contextLimits = Effect.fn("claude.contextLimits")(function* (model: string, rows: Json[]) {
+const contextLimits = Effect.fn("claude.contextLimits")(function* (
+  model: string,
+  rows: Array<Json>,
+) {
   // A routed session must fit every eligible backend, including mixed context sizes.
-  const window = rows.length ? Math.min(...rows.map((row) => Number(row.ctx))) : 32768;
+  const window = rows.length ? Math.min(...rows.map((row) => Number(row.ctx))) : 32_768;
   const ctx = yield* Config.Int("CLLM_CTX").pipe(Config.withDefault(window));
 
-  if (ctx <= 0 || (rows.length && ctx > window))
+  if (ctx <= 0 || (rows.length && ctx > window)) {
     return yield* problem(`CLLM_CTX must be between 1 and ${window}.`);
+  }
 
   const thresholds = rows.map((row) =>
     ctx === window ? Number(row.compact_at) : compactAt(string(row.target), ctx),
@@ -20,8 +25,9 @@ const contextLimits = Effect.fn("claude.contextLimits")(function* (model: string
 
   const compact = yield* Config.Int("CLLM_AUTO_COMPACT_CTX").pipe(Config.withDefault(threshold));
 
-  if (!Number.isSafeInteger(compact) || compact <= 0 || compact > ctx)
+  if (!Number.isSafeInteger(compact) || compact <= 0 || compact > ctx) {
     return yield* problem(`CLLM_AUTO_COMPACT_CTX must be between 1 and ${ctx}.`);
+  }
 
   return { ctx, compact };
 });
@@ -53,7 +59,9 @@ const launch = Effect.gen(function* () {
     const key = model === "cllm" ? cfg.default_model : model;
     const entry = array(state.models).find((m) => object(m).key === key);
 
-    if (entry) rows.push(object(entry));
+    if (entry) {
+      rows.push(object(entry));
+    }
   }
 
   const { ctx, compact } = yield* contextLimits(model, rows);
@@ -86,7 +94,7 @@ const launch = Effect.gen(function* () {
 
   const options = explicit ? [] : ["--model", model];
 
-  if (lean === "1")
+  if (lean === "1") {
     options.push(
       "--strict-mcp-config",
       "--mcp-config",
@@ -94,6 +102,7 @@ const launch = Effect.gen(function* () {
       "--tools",
       "Bash,Read,Edit,Write,WebFetch,NotebookEdit,Glob,Grep",
     );
+  }
 
   const child = yield* start({
     bin: "claude",
@@ -108,7 +117,9 @@ const launch = Effect.gen(function* () {
 
   const code = yield* child.exitCode;
 
-  if (code !== 0) return yield* problem(`Claude Code exited with status ${code}`);
+  if (code !== 0) {
+    return yield* problem(`Claude Code exited with status ${code}`);
+  }
 });
 
 main(Effect.scoped(launch));

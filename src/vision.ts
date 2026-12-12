@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { array, object, string, type Json } from "./protocol.js";
+import { isJsonArray, object, string } from "./protocol.js";
+import type { Json } from "./protocol.js";
 import { problem } from "./config.js";
 
 // Text engines get only measurements from embedded images. Never fetch client-supplied URLs.
@@ -10,15 +11,18 @@ const describe = Effect.fn("vision.describe")(function* (part: Json, index: numb
     string(object(part.source).data ?? part.data) ||
     uri.match(/^data:image\/[\w.+-]+;base64,(.+)$/s)?.[1];
 
-  if (!encoded) return { type: "text", text: "[Remote image unavailable to this text model]" };
+  if (!encoded) {
+    return { type: "text", text: "[Remote image unavailable to this text model]" };
+  }
 
-  if (encoded.length > 32 * 1024 * 1024)
+  if (encoded.length > 32 * 1024 * 1024) {
     return yield* problem("Embedded image exceeds 24 MiB.", 413);
+  }
 
   return yield* Effect.tryPromise({
     try: async () => {
       const { default: sharp } = await import("sharp");
-      const image = sharp(Buffer.from(encoded, "base64"), { limitInputPixels: 40000000 });
+      const image = sharp(Buffer.from(encoded, "base64"), { limitInputPixels: 40_000_000 });
       const { width, height, format } = await image.metadata();
 
       const small = await image
@@ -40,25 +44,37 @@ const describe = Effect.fn("vision.describe")(function* (part: Json, index: numb
 export const adaptImages = Effect.fn("vision.adapt")(function* (payload: Json) {
   let index = 0;
 
-  if (!Array.isArray(payload.messages)) return payload;
+  if (!isJsonArray(payload.messages)) {
+    return payload;
+  }
 
-  const messages = yield* Effect.forEach(array(payload.messages), (entry) =>
-    Effect.gen(function* () {
-      const message = object(entry);
+  const messages = yield* Effect.forEach(
+    payload.messages,
+    (entry) =>
+      Effect.gen(function* () {
+        const message = object(entry);
 
-      if (!Array.isArray(message.content)) return entry;
+        if (!isJsonArray(message.content)) {
+          return entry;
+        }
 
-      const content = yield* Effect.forEach(array(message.content), (part) => {
-        const block = object(part);
+        const content = yield* Effect.forEach(
+          message.content,
+          (part) => {
+            const block = object(part);
 
-        if (!["image", "image_url", "input_image"].includes(string(block.type)))
-          return Effect.succeed(part);
+            if (!["image", "image_url", "input_image"].includes(string(block.type))) {
+              return Effect.succeed(part);
+            }
 
-        return describe(block, ++index);
-      });
+            return describe(block, ++index);
+          },
+          { concurrency: 1 },
+        );
 
-      return { ...message, content };
-    }),
+        return { ...message, content };
+      }),
+    { concurrency: 1 },
   );
 
   return index ? { ...payload, messages } : payload;

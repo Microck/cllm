@@ -20,7 +20,7 @@ To build from this checkout, run these commands instead.
 ```sh
 npm ci
 npm pack
-npm install -g ./microck-cllm-0.9.1.tgz
+npm install -g ./microck-cllm-0.9.2.tgz
 ```
 
 ## Choose a provider

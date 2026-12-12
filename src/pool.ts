@@ -10,12 +10,10 @@ import {
   Schema as S,
 } from "effect";
 import { HttpClient, HttpClientRequest as Request } from "effect/http";
-import { Home, type Model, type Settings, atomicWrite, compactAt, gpu, problem } from "./config.js";
+import { Home, atomicWrite, compactAt, gpu, problem } from "./config.js";
+import type { Model, Settings } from "./config.js";
 import {
   Demand,
-  type Backend,
-  type Endpoint,
-  type History,
   allowed,
   expiring,
   nowSeconds,
@@ -26,17 +24,19 @@ import {
   week,
   usageAfter,
 } from "./scheduler.js";
+import type { Json } from "./protocol.js";
+import type { Backend, Endpoint, History } from "./scheduler.js";
 import { healthy, hostKernel, recover } from "./providers.js";
 
 const HistoryFile = S.fromJsonString(
   S.Record(
     S.String,
     S.Struct({
-      week: S.Number,
-      spent: S.Number,
-      failures: S.Number,
-      startup: S.Number,
-      cooldown: S.Number,
+      week: S.Finite,
+      spent: S.Finite,
+      failures: S.Finite,
+      startup: S.Finite,
+      cooldown: S.Finite,
     }),
   ),
 );
@@ -77,13 +77,17 @@ export const makePool = Effect.gen(function* () {
   const history = new Map<string, History>();
 
   if (yield* fs.exists(historyPath)) {
-    const saved = yield* S.decodeUnknownEffect(HistoryFile)(yield* fs.readFileString(historyPath));
+    const saved = yield* S.decodeEffect(HistoryFile)(yield* fs.readFileString(historyPath));
 
-    for (const [name, h] of Object.entries(saved)) history.set(name, h);
+    for (const [name, h] of Object.entries(saved)) {
+      history.set(name, h);
+    }
   }
 
   const revision = Effect.gen(function* () {
-    const stats = yield* Effect.forEach([home.config, home.models], (file) => fs.stat(file));
+    const stats = yield* Effect.forEach([home.config, home.models], (file) => fs.stat(file), {
+      concurrency: 1,
+    });
 
     return stats.map((s) => Option.getOrUndefined(s.mtime)?.getTime() + "/" + s.size).join(",");
   });
@@ -92,7 +96,12 @@ export const makePool = Effect.gen(function* () {
   let config = yield* home.load();
   let models = yield* home.catalog();
   let rows = catalogRows(models);
-  const running = () => [...pool.values()].filter((b) => b.endpoint && !b.stopping);
+
+  const running = () =>
+    [...pool.values()].filter(
+      (b): b is Backend & { endpoint: Endpoint } => !!b.endpoint && !b.stopping,
+    );
+
   let local: Endpoint | undefined;
   let autoscale = false;
   const saveHistory = Semaphore.makeUnsafe(1);
@@ -100,9 +109,11 @@ export const makePool = Effect.gen(function* () {
   function fallback(c: Settings) {
     const lf = c.local_fallback;
 
-    if (!lf?.enabled || !lf.url) return;
+    if (!lf?.enabled || !lf.url) {
+      return;
+    }
 
-    if (!local || local.url !== lf.url.replace(/\/$/, "") || local.key !== lf.api_key)
+    if (!local || local.url !== lf.url.replace(/\/$/, "") || local.key !== lf.api_key) {
       local = {
         url: lf.url.replace(/\/$/, ""),
         label: "local",
@@ -112,6 +123,7 @@ export const makePool = Effect.gen(function* () {
         lastUsed: 0,
         unavailableUntil: 0,
       };
+    }
 
     return local;
   }
@@ -122,19 +134,28 @@ export const makePool = Effect.gen(function* () {
     );
 
   function candidates(m: Model) {
-    if (m.runtime === "swarm" && running().filter((b) => b.model.key === m.key).length !== m.stages)
+    if (
+      m.runtime === "swarm" &&
+      running().filter((b) => b.model.key === m.key).length !== m.stages
+    ) {
       return [];
+    }
 
     return running().filter((b) => b.model.target === m.target && (b.stage ?? 0) === 0);
   }
 
   const discard = Effect.fn("pool.release")(function* (b: Backend) {
-    if (pool.get(b.account.name) !== b) return;
+    if (pool.get(b.account.name) !== b) {
+      return;
+    }
 
     const group =
       b.stage === undefined ? [b] : [...pool.values()].filter((p) => p.model.key === b.model.key);
 
-    for (const member of group) member.stopping = true;
+    for (const member of group) {
+      member.stopping = true;
+    }
+
     yield* Effect.forEach(group, (p) => FiberMap.remove(jobs, p.account.name), { concurrency: 3 });
   });
 
@@ -173,31 +194,35 @@ export const makePool = Effect.gen(function* () {
     const now = nowSeconds();
     const count = model.runtime === "swarm" ? (model.stages ?? 1) : 1;
 
-    if (model.runtime === "swarm" && (!config.swarm?.hub_url || !config.swarm.hub_key))
+    if (model.runtime === "swarm" && (!config.swarm?.hub_url || !config.swarm.hub_key)) {
       return yield* problem(
         "Set swarm.hub_url and swarm.hub_key before launching a distributed model.",
       );
+    }
 
-    if (count > 1 && [...pool.values()].some((p) => p.stage !== undefined))
+    if (count > 1 && [...pool.values()].some((p) => p.stage !== undefined)) {
       return yield* problem("A swarm is already running.", 409);
+    }
 
-    if (!available(model))
+    if (!available(model)) {
       return yield* problem(
         `No enabled ${model.provider ?? config.runtime} account. Run cllm init.`,
         503,
         "no_account",
       );
+    }
 
     const accounts = rankAccounts(config, model, pool, history, now)
       .filter((a) => !options.account || a.name === options.account)
       .slice(0, count);
 
-    if (accounts.length !== count || pool.size + count > config.autoscale.max_backends)
+    if (accounts.length !== count || pool.size + count > config.autoscale.max_backends) {
       return yield* problem(
         `No free ${model.provider ?? config.runtime} capacity for ${model.key}. Check accounts, quota and autoscale limits.`,
         503,
         "capacity",
       );
+    }
 
     // Reserve all stages before the first yield so concurrent requests cannot start duplicate jobs.
     const group = accounts.map((account, index) => {
@@ -288,15 +313,21 @@ export const makePool = Effect.gen(function* () {
 
     const original = input.action === "rotate" ? targets.find((b) => b.endpoint) : undefined;
 
-    if (input.action === "rotate" && !original)
+    if (input.action === "rotate" && !original) {
       return yield* problem("No running backend to rotate.");
+    }
+
     const model = models.get(input.model ?? original?.model.key ?? config.default_model);
 
-    if (!model) return yield* problem("Unknown model. Run cllm models.");
+    if (!model) {
+      return yield* problem("Unknown model. Run cllm models.");
+    }
+
     const size = input.action === "scale" ? (input.count ?? 0) : 1;
 
-    if (size > config.autoscale.max_backends)
+    if (size > config.autoscale.max_backends) {
       return yield* problem("Scale exceeds autoscale.max_backends");
+    }
 
     const existing = input.action === "scale" ? pool.size : 0;
     const launched = [];
@@ -351,7 +382,9 @@ export const makePool = Effect.gen(function* () {
         Effect.sync(() => {
           endpoint.inflight++;
 
-          if (session) session.backend = endpoint.label;
+          if (session) {
+            session.backend = endpoint.label;
+          }
 
           return endpoint;
         }),
@@ -371,23 +404,33 @@ export const makePool = Effect.gen(function* () {
 
       const chosen = demand.choose(eligible, session, now, config);
 
-      if (chosen) return yield* reserve(chosen);
+      if (chosen) {
+        return yield* reserve(chosen);
+      }
 
       const backup =
         model.kind === "chat" && (!pin || pin === "local") ? fallback(config) : undefined;
 
-      if (!eligible.length && backup) return yield* reserve(backup);
+      if (!eligible.length && backup) {
+        return yield* reserve(backup);
+      }
 
-      if (eligible.length) return undefined;
+      if (eligible.length) {
+        return undefined;
+      }
 
       const pending = [...pool.values()].some(
         (b) => !b.stopping && b.model.target === model.target && (!pin || b.account.name === pin),
       );
 
-      if (pending) return undefined;
+      if (pending) {
+        return undefined;
+      }
 
-      if (pin || !policy.enabled || !autoscale)
+      if (pin || !policy.enabled || !autoscale) {
         return yield* problem("No backend available. Run cllm up.", 503, "no_account");
+      }
+
       yield* launch(model, { manual: false });
 
       return undefined;
@@ -397,16 +440,19 @@ export const makePool = Effect.gen(function* () {
 
     const endpoint = yield* pick.pipe(
       Effect.repeat({ until: (v) => v !== undefined, schedule: Schedule.spaced("250 millis") }),
-      Effect.timeout(`${policy.max_wait_seconds} seconds`),
-      Effect.catchTag("TimeoutError", () =>
-        Effect.fail(
-          problem("Timed out waiting for a GPU. Check cllm status.", 503, "overloaded_error"),
-        ),
-      ),
+      Effect.timeoutOrElse({
+        duration: `${policy.max_wait_seconds} seconds`,
+        orElse: () =>
+          Effect.fail(
+            problem("Timed out waiting for a GPU. Check cllm status.", 503, "overloaded_error"),
+          ),
+      }),
       Effect.ensuring(Effect.sync(() => demand.updateWaiting(model.key, -1))),
     );
 
-    if (!endpoint) return yield* problem("No available backend", 503);
+    if (!endpoint) {
+      return yield* problem("No available backend", 503);
+    }
 
     return endpoint;
   });
@@ -415,19 +461,26 @@ export const makePool = Effect.gen(function* () {
     const sessions = demand.current(config.autoscale.session_active_seconds, nowSeconds());
 
     for (const session of sessions) {
-      if (session.backend !== b.endpoint?.label || !session.replay) continue;
+      if (session.backend !== b.endpoint?.label || !session.replay) {
+        continue;
+      }
+
       const { path, body } = session.replay;
       let req = Request.post(target.url + path).pipe(Request.bodyText(body, "application/json"));
 
-      if (target.key) req = Request.bearerToken(req, target.key);
+      if (target.key) {
+        req = Request.bearerToken(req, target.key);
+      }
 
       const ok = yield* HttpClient.execute(req).pipe(
         Effect.flatMap((res) => Effect.as(res.text, res.status === 200)),
         Effect.timeout("90 seconds"),
-        Effect.catch(() => Effect.succeed(false)),
+        Effect.orElseSucceed(() => false),
       );
 
-      if (ok) session.backend = target.label;
+      if (ok) {
+        session.backend = target.label;
+      }
     }
   });
 
@@ -442,11 +495,16 @@ export const makePool = Effect.gen(function* () {
         running(),
         (b) =>
           Effect.gen(function* () {
-            if (!b.endpoint) return;
+            if (!b.endpoint) {
+              return;
+            }
+
             const ok = yield* healthy({ url: b.endpoint.url, key: b.endpoint.key });
             b.failures = ok ? 0 : b.failures + 1;
 
-            if (!ok) b.endpoint.unavailableUntil = now + 10;
+            if (!ok) {
+              b.endpoint.unavailableUntil = now + 10;
+            }
           }),
         { concurrency: 4 },
       );
@@ -462,22 +520,29 @@ export const makePool = Effect.gen(function* () {
       if (
         b.stage !== undefined &&
         [...pool.values()].filter((p) => p.model.key === b.model.key).length !== b.model.stages
-      )
+      ) {
         actions.stop.add(b);
+      }
     }
 
-    for (const b of actions.stop) yield* discard(b);
+    for (const b of actions.stop) {
+      yield* discard(b);
+    }
 
-    if (autoscale)
-      for (const model of actions.launch)
+    if (autoscale) {
+      for (const model of actions.launch) {
         yield* launch(model, { manual: false }).pipe(
           Effect.catchTag("Problem", (e) =>
             e.code === "capacity" ? Effect.void : Effect.logWarning(e.message),
           ),
         );
+      }
+    }
 
     for (const b of running()) {
-      if (!b.endpoint || b.endpoint.inflight) continue;
+      if (!b.endpoint || b.endpoint.inflight) {
+        continue;
+      }
 
       const next = running().find(
         (t) =>
@@ -485,11 +550,17 @@ export const makePool = Effect.gen(function* () {
           (t !== b && t.model.key === b.model.key && expiring(b, now) && !expiring(t, now)),
       );
 
-      if (!next?.endpoint) continue;
+      if (!next?.endpoint) {
+        continue;
+      }
 
-      if (next.model.target === b.model.target) yield* handoff(b, next.endpoint);
+      if (next.model.target === b.model.target) {
+        yield* handoff(b, next.endpoint);
+      }
 
-      if (b.endpoint.inflight) continue;
+      if (b.endpoint.inflight) {
+        continue;
+      }
 
       if (next.replace) {
         next.replace = undefined;
@@ -501,7 +572,10 @@ export const makePool = Effect.gen(function* () {
   const refresh = Effect.fn("pool.refresh")(function* () {
     const current = yield* revision;
 
-    if (current === lastRead) return;
+    if (current === lastRead) {
+      return;
+    }
+
     [config, models] = yield* Effect.all([home.load(), home.catalog()], { concurrency: 2 });
     rows = catalogRows(models);
     lastRead = current;
@@ -546,10 +620,13 @@ export const makePool = Effect.gen(function* () {
       })),
       waiting: Object.fromEntries(demand.waiting),
       backends: Object.fromEntries(
-        running().map((b) => [
-          b.endpoint?.label,
-          { inflight: b.endpoint?.inflight, last_used: b.endpoint?.lastUsed },
-        ]),
+        running().map(
+          (b) =>
+            [
+              b.endpoint.label,
+              { inflight: b.endpoint.inflight, last_used: b.endpoint.lastUsed },
+            ] as const,
+        ),
       ),
     };
   }
@@ -589,14 +666,15 @@ export const makePool = Effect.gen(function* () {
     sessions,
     status,
     waiting: (key: string) => demand.waiting.has(key),
-    remember(key: string, path: string, payload: S.JsonObject) {
+    remember(key: string, path: string, payload: Json) {
       const session = demand.sessions.get(key);
 
-      if (session)
+      if (session) {
         session.replay = {
           path,
           body: JSON.stringify({ ...payload, stream: false, max_tokens: 1 }),
         };
+      }
     },
     running,
     get settings() {

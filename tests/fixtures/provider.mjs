@@ -29,7 +29,7 @@ switch (command) {
     assert.equal(job.key, "validate-3b");
     assert.equal(job.account, "fixture");
     writeFileSync(join(root, "channel"), job.rendezvous_secret);
-    setInterval(() => {}, 10000);
+    setInterval(() => {}, 10_000);
     break;
   }
 

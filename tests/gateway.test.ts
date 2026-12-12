@@ -1,6 +1,7 @@
 import { Predicate } from "effect";
 import { once } from "node:events";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
+import type { Server, IncomingMessage, ServerResponse } from "node:http";
 import { execFile, spawn } from "node:child_process";
 import { seal, topic } from "../src/worker/channel.js";
 import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -10,6 +11,14 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { expect, it } from "vitest";
 
+function testServer(
+  handle: (req: IncomingMessage, res: ServerResponse) => Promise<ServerResponse | void>,
+) {
+  return createServer((req, res) => {
+    handle(req, res).catch(() => res.destroy());
+  });
+}
+
 const execute = promisify(execFile);
 
 async function listen(server: Server) {
@@ -17,20 +26,28 @@ async function listen(server: Server) {
   await once(server, "listening");
   const addr = server.address();
 
-  if (!addr || !Predicate.isObject(addr)) throw new Error("Expected TCP socket");
+  if (!addr || !Predicate.isObject(addr)) {
+    throw new Error("Expected TCP socket");
+  }
 
   return addr.port;
 }
 
 it("serves both protocols, isolates credentials and releases a cancelled conversation", async () => {
   const root = await mkdtemp(join(tmpdir(), "cllm-test-"));
-  const received: string[] = [];
+  const received: Array<string> = [];
 
-  const backend = createServer(async (req, res) => {
-    if (req.url === "/health") return res.end("{}");
+  const backend = testServer(async (req, res) => {
+    if (req.url === "/health") {
+      return res.end("{}");
+    }
+
     let body = "";
 
-    for await (const part of req) body += part;
+    for await (const part of req) {
+      body += part;
+    }
+
     received.push(req.headers.authorization ?? "");
 
     if (body.includes("oversize")) {
@@ -52,18 +69,20 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
         { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "test" } },
         { type: "content_block_stop", index: 0 },
         { type: "message_stop" },
-      ])
+      ]) {
         res.write("event: " + item.type + "\ndata: " + JSON.stringify(item) + "\n\n");
+      }
 
       return res.end();
     }
 
     res.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
 
-    if (!body.includes("hold"))
+    if (!body.includes("hold")) {
       res.end(
         'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"completion_tokens":12}}\n\ndata: [DONE]\n\n',
       );
+    }
   });
 
   const port = await listen(backend);
@@ -114,7 +133,7 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
       }),
     ]);
 
-    for (const route of ["/v1/chat/completions", "/v1/messages"])
+    for (const route of ["/v1/chat/completions", "/v1/messages"]) {
       for (const stream of [false, true]) {
         const res = await post(route, "hello", stream);
         expect(res.status).toBe(200);
@@ -122,11 +141,14 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
         expect(body).toContain(route.endsWith("messages") ? "test" : "hi");
         expect(body.startsWith("data:") || body.startsWith("event:")).toBe(stream);
       }
+    }
 
     expect(received).toEqual(Array(4).fill("Bearer test-backend"));
 
-    for (const path of ["/__relay/health", "/admin/api/state", "/mcp", "/__relay/shutdown"])
+    for (const path of ["/__relay/health", "/admin/api/state", "/mcp", "/__relay/shutdown"]) {
       expect((await fetch(url + path, { headers: remote })).status).toBe(403);
+    }
+
     expect(
       (await fetch(url + "/v1/models", { headers: { ...remote, "x-api-key": "bad" } })).status,
     ).toBe(401);
@@ -140,8 +162,10 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
     // Wait until the second request has reached the lock, even on a slow runner.
     const queued = AbortSignal.timeout(5000);
 
-    while ((await (await fetch(url + "/__relay/demand", { signal: queued })).json()).queued !== 1)
+    while ((await (await fetch(url + "/__relay/demand", { signal: queued })).json()).queued !== 1) {
       queued.throwIfAborted();
+    }
+
     expect(received).toHaveLength(6);
     await hold.body?.cancel();
     expect(await (await next).text()).toContain("hi");
@@ -163,7 +187,7 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
     ]) {
       const { stdout } = await execute(process.execPath, [`examples/${example}.ts`], {
         env: { ...env, CLLM_URL: url, CLLM_MODEL: "cllm", CLLM_API_KEY: "test-gateway" },
-        timeout: 10000,
+        timeout: 10_000,
       });
 
       expect(stdout.trim()).toBe(reply);
@@ -172,13 +196,16 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
     await fetch(url + "/__relay/shutdown", { method: "POST" });
     expect((await exit)[0]).toBe(0);
   } finally {
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null) {
+      child.kill();
+    }
+
     await exit;
     backend.closeAllConnections();
     backend.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 20000);
+}, 20_000);
 
 async function verifySwarm(url: string, headers: { authorization: string }) {
   expect((await fetch(url + "/swarm/status")).status).toBe(401);
@@ -218,14 +245,20 @@ it.runIf(process.platform !== "win32")(
     await copyFile("tests/fixtures/provider.mjs", bin);
     await chmod(bin, 0o700);
 
-    const local = createServer(async (req, res) => {
-      if (req.url === "/health") return res.end("{}");
+    const local = testServer(async (req, res) => {
+      if (req.url === "/health") {
+        return res.end("{}");
+      }
 
-      if (req.url === "/v1/chat/completions")
+      if (req.url === "/v1/chat/completions") {
         return res.end(JSON.stringify({ choices: [{ message: { content: "started" } }] }));
+      }
+
       const channel = await readFile(join(root, "channel"), "utf8").catch(() => "");
 
-      if (!channel || !req.url?.startsWith("/" + topic(channel) + "/json")) return res.end();
+      if (!channel || !req.url?.startsWith("/" + topic(channel) + "/json")) {
+        return res.end();
+      }
 
       const message = seal(
         channel,
@@ -287,7 +320,7 @@ it.runIf(process.platform !== "win32")(
           model: "validate-3b",
           messages: [{ role: "user", content: "ready?" }],
         }),
-        signal: AbortSignal.timeout(17000),
+        signal: AbortSignal.timeout(17_000),
       });
 
       expect(await response.text()).toContain("started");
@@ -315,14 +348,17 @@ it.runIf(process.platform !== "win32")(
         "stop " + lost,
       ]);
     } finally {
-      if (child.exitCode === null) child.kill();
+      if (child.exitCode === null) {
+        child.kill();
+      }
+
       await exit;
       local.closeAllConnections();
       local.close();
       await rm(root, { recursive: true, force: true });
     }
   },
-  30000,
+  30_000,
 );
 
 it.runIf(process.platform !== "win32")(
@@ -350,7 +386,7 @@ it.runIf(process.platform !== "win32")(
       await expect(
         execute(process.execPath, ["dist/cli.js", "cache", "kg1"], {
           env: { ...process.env, HOME: root, CLLM_ROOT: root, KAGGLE_KEY: "unrelated" },
-          timeout: 12000,
+          timeout: 12_000,
         }),
       ).rejects.toMatchObject({ stderr: expect.stringContaining("GPU build failed") });
       expect((await readFile(join(root, "actions"), "utf8")).trim().split("\n")).toEqual([
@@ -367,5 +403,5 @@ it.runIf(process.platform !== "win32")(
       await rm(root, { recursive: true, force: true });
     }
   },
-  16000,
+  16_000,
 );

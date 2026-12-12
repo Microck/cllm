@@ -23,3 +23,9 @@ BUN_JSC_useJIT=false bun node_modules/@microck/cllm/dist/cli.js serve --no-super
 ```
 
 This disables JIT compilation for that process. Compare readiness, RSS and request latency together. A smaller idle gateway can still take longer to serve requests. The experiment covers the local gateway without a GPU workload.
+
+## Static checks
+
+Run `npm run check` locally and in CI. Use Cloudflare's type-aware Oxlint preset with the additional project rules. Treat applicable Effect diagnostics as errors, including those disabled by default. Review the installed `@effect/tsgo` schema when upgrading.
+
+The CLI depends on Effect's unstable platform APIs for commands, files and HTTP. Keep `unstableApiUsage` off while those APIs are required and pin the Effect versions. This application does not publish a library API. Leave library-author conventions, blanket bans on native JavaScript and Node APIs, and optional style preferences at their disabled defaults. Keep the deprecated `preferSchemaOverJson` out of the rule list. The gateway uses native JSON serialization for protocol output and schemas to validate inputs.

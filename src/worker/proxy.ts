@@ -1,8 +1,10 @@
+import { isObject, isString } from "effect/Predicate";
 import { timingSafeEqual } from "node:crypto";
-import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, request } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Job } from "./engine.js";
+import type { Job } from "../model.js";
 
 const origin = "http://127.0.0.1:8001";
 
@@ -42,20 +44,33 @@ export async function awaitEngine(job: Job) {
     await res?.body?.cancel();
 
     if (res?.ok) {
-      if (job.runtime === "vllm") return job.key;
+      if (job.runtime === "vllm") {
+        return job.key;
+      }
 
-      if (job.runtime !== "custom") return;
+      if (job.runtime !== "custom") {
+        return;
+      }
 
       const models = await fetch(origin + "/v1/models", {
         headers,
         signal: AbortSignal.timeout(5000),
       });
 
-      if (!models.ok) throw new Error("Custom engine did not list models");
-      const catalog = await models.json();
-      const id = catalog?.data?.[0]?.id;
+      if (!models.ok) {
+        throw new Error("Custom engine did not list models");
+      }
 
-      if (!id) throw new Error("Missing served model");
+      const catalog: unknown = await models.json();
+
+      const first: unknown =
+        isObject(catalog) && Array.isArray(catalog.data) ? catalog.data[0] : undefined;
+
+      const id = isObject(first) ? first.id : undefined;
+
+      if (!isString(id) || !id) {
+        throw new Error("Missing served model");
+      }
 
       const warmup = await fetch(origin + "/v1/chat/completions", {
         headers: { ...headers, "content-type": "application/json" },
@@ -65,13 +80,16 @@ export async function awaitEngine(job: Job) {
           messages: [{ role: "user", content: "Hello" }],
           max_tokens: 1,
         }),
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(120_000),
       });
 
-      if (!warmup.ok || !(await warmup.json()).choices?.length)
-        throw new Error("Custom engine warmup failed");
+      const reply: unknown = warmup.ok ? await warmup.json() : null;
 
-      return String(id);
+      if (!isObject(reply) || !Array.isArray(reply.choices) || !reply.choices.length) {
+        throw new Error("Custom engine warmup failed");
+      }
+
+      return id;
     }
 
     await sleep(2000);
@@ -86,8 +104,9 @@ function lateFailure(out: ServerResponse, sse: boolean, anthropic: boolean, stat
     error: { type: "upstream_error", message: `Engine request failed (HTTP ${status})` },
   });
 
-  if (!out.headersSent) out.writeHead(status, { "content-type": "application/json" });
-  else if (sse) {
+  if (!out.headersSent) {
+    out.writeHead(status, { "content-type": "application/json" });
+  } else if (sse) {
     out.end(anthropic ? `event: error\ndata: ${error}\n\n` : `data: ${error}\n\ndata: [DONE]\n\n`);
 
     return;
@@ -99,24 +118,37 @@ function lateFailure(out: ServerResponse, sse: boolean, anthropic: boolean, stat
 async function forward(req: IncomingMessage, out: ServerResponse, job: Job, served?: string) {
   const path = req.url?.split("?")[0] ?? "";
 
-  if (!authorized(req, job.api_key)) return out.writeHead(401).end();
+  if (!authorized(req, job.api_key)) {
+    return out.writeHead(401).end();
+  }
 
-  if (!api.has(path)) return out.writeHead(404).end();
-  const buffers: Buffer[] = [];
+  if (!api.has(path)) {
+    return out.writeHead(404).end();
+  }
+
+  const buffers: Array<Buffer> = [];
   let size = 0;
 
-  for await (const part of req) {
+  const chunks: AsyncIterable<Buffer> = req;
+
+  for await (const part of chunks) {
     size += part.length;
 
-    if (size > 128 * 1024 * 1024) return out.writeHead(413).end();
+    if (size > 128 * 1024 * 1024) {
+      return out.writeHead(413).end();
+    }
+
     buffers.push(part);
   }
 
   const raw = Buffer.concat(buffers);
-  const payload = size ? JSON.parse(raw.toString()) : null;
-  const stream = payload?.stream === true;
+  const payload: unknown = size ? JSON.parse(raw.toString()) : null;
+  const hasBody = isObject(payload);
+  const stream = hasBody && payload.stream === true;
 
-  if (served && payload?.model) payload.model = served;
+  if (served && hasBody && payload.model) {
+    payload.model = served;
+  }
 
   const upstream = request(origin + req.url, {
     method: req.method,
@@ -125,8 +157,10 @@ async function forward(req: IncomingMessage, out: ServerResponse, job: Job, serv
 
   // Never cancel a slow prefill while sending keepalives. Media responses permit JSON whitespace.
   const beat = () => {
-    if (!out.headersSent)
+    if (!out.headersSent) {
       out.writeHead(200, { "content-type": stream ? "text/event-stream" : "application/json" });
+    }
+
     out.write(stream ? ": prefill\n\n" : " ");
   };
 
@@ -135,7 +169,7 @@ async function forward(req: IncomingMessage, out: ServerResponse, job: Job, serv
   const hold = setTimeout(() => {
     beat();
     timer = setInterval(beat, 5000);
-  }, 15000);
+  }, 15_000);
 
   function stop() {
     clearTimeout(hold);
@@ -149,17 +183,19 @@ async function forward(req: IncomingMessage, out: ServerResponse, job: Job, serv
   upstream.on("error", () => {
     stop();
 
-    if (!out.destroyed) lateFailure(out, stream, path === "/v1/messages", 502);
+    if (!out.destroyed) {
+      lateFailure(out, stream, path === "/v1/messages", 502);
+    }
   });
   upstream.on("response", (response) => {
     stop();
     const status = response.statusCode ?? 502;
 
-    if (!out.headersSent)
+    if (!out.headersSent) {
       out.writeHead(status, {
         "content-type": response.headers["content-type"] ?? "application/json",
       });
-    else if (status >= 400) {
+    } else if (status >= 400) {
       response.resume();
 
       return lateFailure(out, stream, path === "/v1/messages", status);

@@ -1,4 +1,5 @@
 import {
+  Clock,
   Console,
   Effect,
   Fiber,
@@ -9,8 +10,10 @@ import {
   Stdio,
   Stream,
 } from "effect";
-import { atomicWrite, mcpSnippet, Home, problem, randomKey, type Settings } from "./config.js";
-import { array, type Json, object, readObject, string } from "./protocol.js";
+import { atomicWrite, mcpSnippet, Home, problem, randomKey } from "./config.js";
+import type { Settings } from "./config.js";
+import { array, object, readObject, string } from "./protocol.js";
+import type { Json } from "./protocol.js";
 import { run } from "./process.js";
 import { ensure, request, version } from "./runtime.js";
 
@@ -44,7 +47,7 @@ type Task = typeof Task.Type;
 
 const statusPath = "/admin/api/subagents";
 
-function command(task: Task, model: string): [string, string[]] {
+function command(task: Task, model: string): [string, Array<string>] {
   const text = task.task_instructions;
 
   const prompt = task.permitted_files?.length
@@ -97,10 +100,15 @@ const changedFiles = Effect.fn("agents.changes")(function* (cwd: string) {
 
   const files = new Map<string, string>();
 
-  if (status.code !== 0) return files;
+  if (status.code !== 0) {
+    return files;
+  }
 
   for (const entry of status.stdout.split("\0")) {
-    if (entry.length < 4) continue;
+    if (entry.length < 4) {
+      continue;
+    }
+
     const name = entry.slice(3);
     const stat = yield* fs.stat(path.join(cwd, name)).pipe(Effect.option);
     files.set(name, entry.slice(0, 2) + JSON.stringify(stat));
@@ -132,7 +140,7 @@ const execute = Effect.fn("agents.execute")(function* (task: Task, cfg: Settings
     bin,
     args,
     options: { cwd, env },
-    keep: bin === "claude" ? undefined : -16000,
+    keep: bin === "claude" ? undefined : -16_000,
   });
 
   const after = yield* changedFiles(cwd);
@@ -152,7 +160,7 @@ const execute = Effect.fn("agents.execute")(function* (task: Task, cfg: Settings
         bin: "git",
         args: ["diff", "HEAD", "--", ...files],
         options: { cwd },
-        keep: 16000,
+        keep: 16_000,
       })).stdout
     : "";
 
@@ -170,7 +178,7 @@ const execute = Effect.fn("agents.execute")(function* (task: Task, cfg: Settings
 
   const packet =
     bin === "claude"
-      ? yield* readObject(output.stdout).pipe(Effect.catch(() => Effect.succeed<Json>({})))
+      ? yield* readObject(output.stdout).pipe(Effect.orElseSucceed((): Json => ({})))
       : {};
 
   return {
@@ -183,11 +191,11 @@ const execute = Effect.fn("agents.execute")(function* (task: Task, cfg: Settings
     exit_code: Number(output.code),
     files_modified: files,
     scope_violations: violations,
-    git_diff: diff.slice(0, 16000),
+    git_diff: diff.slice(0, 16_000),
     verification_status: !verify ? "SKIPPED" : verify.code === 0 ? "PASSED" : "FAILED",
     verification_output: verify ? (verify.stdout + verify.stderr).slice(-4000) : "",
     subagent_summary: (string(packet.result) || raw).slice(-4000),
-    raw_output: raw.slice(-16000),
+    raw_output: raw.slice(-16_000),
     claude_session_id: packet.session_id ?? null,
   };
 });
@@ -201,10 +209,15 @@ export const makeFleet = Effect.gen(function* () {
   const records = new Map<string, Json>();
 
   const saved = Effect.fn("agents.saved")(function* (id: string) {
-    if (!/^[a-f0-9]{16}$/.test(id)) return;
+    if (!/^[a-f0-9]{16}$/.test(id)) {
+      return;
+    }
+
     const path = home.file("state", "subagents", id + ".json");
 
-    if (!(yield* fs.exists(path))) return;
+    if (!(yield* fs.exists(path))) {
+      return;
+    }
 
     return yield* readObject(yield* fs.readFileString(path));
   });
@@ -216,7 +229,7 @@ export const makeFleet = Effect.gen(function* () {
 
     const cfg = yield* home.load();
     const id = yield* randomKey(8);
-    const start = Date.now() / 1000;
+    const start = (yield* Clock.currentTimeMillis) / 1000;
 
     const initial = {
       subagent_id: id,
@@ -229,8 +242,10 @@ export const makeFleet = Effect.gen(function* () {
     let completed: Json | undefined;
 
     const work = execute(task, cfg).pipe(
-      Effect.timeout(`${task.timeout_seconds} seconds`),
-      Effect.catchTag("TimeoutError", () => Effect.succeed({ status: "TIMEOUT" })),
+      Effect.timeoutOrElse({
+        duration: `${task.timeout_seconds} seconds`,
+        orElse: () => Effect.succeed({ status: "TIMEOUT" }),
+      }),
       Effect.catch((error) =>
         Effect.succeed({
           status: "FAILED",
@@ -242,7 +257,7 @@ export const makeFleet = Effect.gen(function* () {
       Effect.ensuring(
         Effect.gen(function* () {
           const previous = records.get(id) ?? initial;
-          const end = Date.now() / 1000;
+          const end = (yield* Clock.currentTimeMillis) / 1000;
 
           const row = {
             ...previous,
@@ -271,7 +286,9 @@ export const makeFleet = Effect.gen(function* () {
 
     const job = yield* FiberMap.run(jobs, id, work);
 
-    if (task.wait) yield* Fiber.await(job);
+    if (task.wait) {
+      yield* Fiber.await(job);
+    }
 
     return completed ?? initial;
   });
@@ -280,11 +297,16 @@ export const makeFleet = Effect.gen(function* () {
     const all = new Map(records);
 
     for (const file of yield* fs.readDirectory(dir)) {
-      if (!file.endsWith(".json")) continue;
+      if (!file.endsWith(".json")) {
+        continue;
+      }
+
       const id = file.slice(0, -5);
       const row = yield* saved(id);
 
-      if (row) all.set(id, row);
+      if (row) {
+        all.set(id, row);
+      }
     }
 
     return {
@@ -297,7 +319,9 @@ export const makeFleet = Effect.gen(function* () {
   const get = Effect.fn("agents.get")(function* ({ id }: { id: string }) {
     const item = records.get(id) ?? (yield* saved(id));
 
-    if (!item) return yield* problem("Subagent not found", 404);
+    if (!item) {
+      return yield* problem("Subagent not found", 404);
+    }
 
     return item;
   });
@@ -360,7 +384,10 @@ const tools = descriptions.map(([name, description]) => {
 export const rpc = Effect.fn("mcp.handle")(function* (fleet: Fleet, msg: Json) {
   const { method, id } = msg;
 
-  if (id === undefined) return;
+  if (id === undefined) {
+    return;
+  }
+
   const reply = { jsonrpc: "2.0", id };
   const params = object(msg.params);
 
@@ -386,40 +413,43 @@ export const rpc = Effect.fn("mcp.handle")(function* (fleet: Fleet, msg: Json) {
       const args = object(params.arguments);
       const tool = tools.find((t) => t.name === params.name);
 
-      if (!tool) return { ...reply, error: { code: -32602, message: "Unknown tool" } };
+      if (!tool) {
+        return { ...reply, error: { code: -32_602, message: "Unknown tool" } };
+      }
 
       const runTool = Effect.gen(function* () {
-        if (tool.name === "spawn_harness_subagent")
+        if (tool.name === "spawn_harness_subagent") {
           return yield* fleet.spawn_harness_subagent(args);
+        }
 
-        if (tool.name === "list_subagents")
+        if (tool.name === "list_subagents") {
           return yield* fleet.list_subagents({ status: string(args.status) });
+        }
 
         return yield* fleet[tool.name]({ id: string(args.subagent_id) });
       });
 
       const result = yield* runTool.pipe(
         Effect.map((value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] })),
-        Effect.catch(() =>
-          Effect.succeed({
-            isError: true,
-            content: [
-              { type: "text", text: "Worker request failed. Check the task and worker ID." },
-            ],
-          }),
-        ),
+        Effect.orElseSucceed(() => ({
+          isError: true,
+          content: [{ type: "text", text: "Worker request failed. Check the task and worker ID." }],
+        })),
       );
 
       return { ...reply, result };
     }
 
     default:
-      return { ...reply, error: { code: -32601, message: "Method not found" } };
+      return { ...reply, error: { code: -32_601, message: "Method not found" } };
   }
 });
 
 export const stdio = Effect.fn("mcp.stdio")(function* (config: boolean) {
-  if (config) return yield* Console.log(JSON.stringify(mcpSnippet, null, 2));
+  if (config) {
+    return yield* Console.log(JSON.stringify(mcpSnippet, null, 2));
+  }
+
   const fleet = yield* makeFleet;
   const io = yield* Stdio.Stdio;
   yield* io.stdin.pipe(
@@ -427,20 +457,22 @@ export const stdio = Effect.fn("mcp.stdio")(function* (config: boolean) {
     Stream.splitLines,
     Stream.runForEach((line) =>
       Effect.gen(function* () {
-        if (!line.trim()) return;
+        if (!line.trim()) {
+          return;
+        }
 
         const result = yield* readObject(line).pipe(
           Effect.flatMap((msg) => rpc(fleet, msg)),
-          Effect.catch(() =>
-            Effect.succeed({
-              jsonrpc: "2.0",
-              id: null,
-              error: { code: -32700, message: "Parse error" },
-            }),
-          ),
+          Effect.orElseSucceed(() => ({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32_700, message: "Parse error" },
+          })),
         );
 
-        if (result) yield* Console.log(JSON.stringify(result));
+        if (result) {
+          yield* Console.log(JSON.stringify(result));
+        }
       }),
     ),
   );
@@ -451,7 +483,7 @@ export const agentCommand = Effect.fn("agents.command")(function* (
   input: {
     task?: string;
     harness?: string;
-    scope?: readonly string[];
+    scope?: ReadonlyArray<string>;
     timeout?: number;
     cwd?: string;
     model?: string;

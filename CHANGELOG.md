@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 (2026-12-12)
+
+- Notebook workers now validate the job before starting a model. Malformed jobs produce a short error without printing the submitted credentials.
+- The gateway rejects non-finite numeric settings, such as `.nan` and `.inf`, in configuration and model files.
+
 ## 0.9.1 (2026-12-12)
 
 - Local commands start faster and use less memory. On a shared Linux ARM64 host, median repeat `cllm model` time fell from 407 ms to 210 ms and peak memory fell from 80 MiB to 58 MiB compared with 0.9.0.

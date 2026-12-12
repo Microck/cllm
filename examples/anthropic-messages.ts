@@ -14,7 +14,9 @@ const stream = await client.messages.create({
 });
 
 for await (const event of stream) {
-  if (event.type === "content_block_delta" && event.delta.type === "text_delta")
+  if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
     process.stdout.write(event.delta.text);
+  }
 }
+
 process.stdout.write("\n");

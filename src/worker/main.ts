@@ -1,13 +1,20 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { seal, topic } from "./channel.js";
-import { download, run, startEngine, type Job } from "./engine.js";
+import { Job } from "../model.js";
+import { download, run, startEngine } from "./engine.js";
+import { Option, Schema as S } from "effect";
 import { awaitEngine, proxy } from "./proxy.js";
 
-// stdin comes exclusively from the typed renderer embedded in this notebook.
-const job: Job = JSON.parse(readFileSync(0, "utf8"));
+// A decode error can include the provider credentials in stdin.
+const job = Option.getOrThrowWith(
+  S.decodeOption(S.fromJsonString(Job))(readFileSync(0, "utf8")),
+  () => new Error("Invalid cllm worker job"),
+);
+
 const started = Date.now();
 let stage = "gpu";
 let engine: ChildProcess | undefined;
@@ -35,7 +42,7 @@ async function announce(event: string, url?: string) {
       }
     : { method: "POST", body: message };
 
-  const res = await fetch(dest, { ...init, signal: AbortSignal.timeout(12000) }).catch(
+  const res = await fetch(dest, { ...init, signal: AbortSignal.timeout(12_000) }).catch(
     () => undefined,
   );
 
@@ -57,7 +64,7 @@ process.once("SIGINT", () => terminate(0));
 setTimeout(() => terminate(0), job.session_seconds * 1000);
 
 async function connect() {
-  const until = Date.now() + 300000;
+  const until = Date.now() + 300_000;
 
   for (let n = 0; Date.now() < until; n++) {
     const child = spawn(
@@ -74,7 +81,7 @@ async function connect() {
     );
 
     tunnel = child;
-    const timeout = setTimeout(() => child.kill(), 45000);
+    const timeout = setTimeout(() => child.kill(), 45_000);
 
     try {
       let logs = "";
@@ -94,7 +101,7 @@ async function connect() {
     }
 
     child.kill();
-    await sleep(Math.min(60000, 10000 * 2 ** n));
+    await sleep(Math.min(60_000, 10_000 * 2 ** n));
   }
 
   throw new Error("Tunnel unavailable");
@@ -112,10 +119,12 @@ async function serve() {
   const url = await connect();
   stage = "serving";
 
-  while (!(await announce("ready", url))) await sleep(10000);
+  while (!(await announce("ready", url))) {
+    await sleep(10_000);
+  }
 
   while (tunnel && tunnel.exitCode === null && tunnel.signalCode === null) {
-    await sleep(90000);
+    await sleep(90_000);
     await announce("alive", url);
   }
 
@@ -127,12 +136,17 @@ async function main() {
   const gpus = await run("nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader");
   const caps = gpus.split(/\r?\n/).map(Number);
 
-  if (!caps.every((c) => c > 0)) throw new Error("No GPU");
+  if (!caps.every((c) => c > 0)) {
+    throw new Error("No GPU");
+  }
+
   stage = job.build_only ? "build" : "engine";
   engine = await startEngine(job, caps);
 
   if (!engine) {
-    if (!(await announce("built"))) throw new Error("Build announcement failed");
+    if (!(await announce("built"))) {
+      throw new Error("Build announcement failed");
+    }
 
     return;
   }
@@ -149,7 +163,9 @@ try {
   await main();
   terminate(0);
 } catch {
-  console.error(`cllm failed during ${stage} after ${Math.floor((Date.now() - started) / 1000)}s`);
+  process.stderr.write(
+    `cllm failed during ${stage} after ${Math.floor((Date.now() - started) / 1000)}s\n`,
+  );
   await announce("error");
   terminate(1);
 }

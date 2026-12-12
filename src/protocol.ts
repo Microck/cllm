@@ -2,16 +2,19 @@ import { Effect, Predicate, Schema as S, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { problem } from "./config.js";
 
-export type Json = S.JsonObject;
+export type Json = { [key: string]: S.Json };
 
 function isObject(value: S.Json | undefined): value is Json {
-  return Predicate.isObject(value) && !Array.isArray(value);
+  return Predicate.isObject(value);
 }
 
 export const object = (value: S.Json | undefined): Json => (isObject(value) ? value : {});
 
-export const array = (value: S.Json | undefined): readonly S.Json[] =>
-  Array.isArray(value) ? value : [];
+export const isJsonArray = (value: S.Json | undefined): value is ReadonlyArray<S.Json> =>
+  Array.isArray(value);
+
+export const array = (value: S.Json | undefined): ReadonlyArray<S.Json> =>
+  isJsonArray(value) ? value : [];
 
 export const string = (value: S.Json | undefined) => (Predicate.isString(value) ? value : "");
 export const readObject = S.decodeUnknownEffect(S.fromJsonString(S.JsonObject));
@@ -27,7 +30,9 @@ export function affinity(body: Json) {
   const messages = array(body.messages);
   const firstUser = messages.findIndex((m) => object(m).role === "user");
 
-  if (!meta.user_id && !messages.length && !body.system) return "";
+  if (!meta.user_id && !messages.length && !body.system) {
+    return "";
+  }
 
   const opening = meta.user_id
     ? [meta.user_id, meta.subagent_id ?? meta.agent_id]
@@ -48,26 +53,31 @@ const budgets = new Map(
     minimal: 1024,
     low: 2048,
     medium: 6144,
-    high: 16384,
-    xhigh: 28672,
+    high: 16_384,
+    xhigh: 28_672,
     max: -1,
   }),
 );
 
-function thinking(body: Json, anthropic: boolean): Json {
+function thinking(body: Json, anthropic: boolean) {
   if (
     !anthropic &&
     (!body.reasoning_effort ||
       "thinking_budget_tokens" in body ||
       "reasoning_budget_tokens" in body)
-  )
+  ) {
     return {};
+  }
+
   const explicit = object(body.thinking);
 
-  if (explicit.type === "enabled" && explicit.budget_tokens) return {};
+  if (explicit.type === "enabled" && explicit.budget_tokens) {
+    return {};
+  }
+
   const effort = anthropic ? object(body.output_config).effort : body.reasoning_effort;
   const limit = Number(body.max_tokens ?? body.max_completion_tokens);
-  const requested = budgets.get(string(effort).toLowerCase()) ?? 16384;
+  const requested = budgets.get(string(effort).toLowerCase()) ?? 16_384;
   const room = Math.max(limit - 4096, Math.floor(limit / 2));
 
   const budget = limit
@@ -76,19 +86,22 @@ function thinking(body: Json, anthropic: boolean): Json {
       : Math.min(room, requested < 0 ? room : requested)
     : requested;
 
-  if (explicit.type === "disabled" || budget === 0)
+  if (explicit.type === "disabled" || budget === 0) {
     return {
       chat_template_kwargs: { ...object(body.chat_template_kwargs), enable_thinking: false },
     };
+  }
 
-  if (budget < 0) return {};
+  if (budget < 0) {
+    return {};
+  }
 
   return anthropic
     ? { thinking: { type: "enabled", budget_tokens: budget } }
     : { reasoning_budget_tokens: budget };
 }
 
-export function asStream(body: Json, anthropic: boolean): Json {
+export function asStream(body: Json, anthropic: boolean) {
   const options: Json = anthropic
     ? {}
     : { stream_options: { ...object(body.stream_options), include_usage: true } };
@@ -96,7 +109,10 @@ export function asStream(body: Json, anthropic: boolean): Json {
   const out: Mutable = {};
   Object.assign(out, body, thinking(body, anthropic), options, { stream: true });
 
-  if (["off", "none"].includes(string(body.reasoning_effort))) delete out.reasoning_effort;
+  if (["off", "none"].includes(string(body.reasoning_effort))) {
+    delete out.reasoning_effort;
+  }
+
   out.chat_template_kwargs = { preserve_thinking: true, ...object(out.chat_template_kwargs) };
 
   return out;
@@ -104,15 +120,21 @@ export function asStream(body: Json, anthropic: boolean): Json {
 
 // Check the shortest period first. Long runs of punctuation and table padding are common in source code.
 export function repeating(text: string) {
-  if (text.length < 1200) return false;
+  if (text.length < 1200) {
+    return false;
+  }
 
   for (let period = 1; period <= Math.min(1500, text.length / 8); period++) {
     const span = Math.max(1200, period * 8);
     let i = text.length - 1;
 
-    while (i >= text.length - span + period && text[i] === text[i - period]) i--;
+    while (i >= text.length - span + period && text[i] === text[i - period]) {
+      i--;
+    }
 
-    if (i < text.length - span + period) return period >= 20;
+    if (i < text.length - span + period) {
+      return period >= 20;
+    }
   }
 
   return false;
@@ -134,16 +156,21 @@ export function streamError(anthropic: boolean, message: string) {
 }
 
 export function events<E>(stream: Stream.Stream<Uint8Array, E>) {
-  let fields: string[] = [];
+  let fields: Array<string> = [];
 
   return stream.pipe(
     Stream.decodeText(),
     Stream.splitLines,
     Stream.concat(Stream.make("")),
     Stream.map((line) => {
-      if (line.startsWith("data:")) fields.push(line.slice(5).trimStart());
+      if (line.startsWith("data:")) {
+        fields.push(line.slice(5).trimStart());
+      }
 
-      if (line !== "" || !fields.length) return "";
+      if (line !== "" || !fields.length) {
+        return "";
+      }
+
       const data = fields.join("\n");
       fields = [];
 
@@ -190,15 +217,18 @@ export class Reply {
   answerChars = 0;
 
   private chat(chunk: Json) {
-    for (const k of ["id", "created", "system_fingerprint"])
-      if (chunk[k] !== undefined) this.message[k] = chunk[k];
+    for (const k of ["id", "created", "system_fingerprint"]) {
+      if (chunk[k] !== undefined) {
+        this.message[k] = chunk[k];
+      }
+    }
 
     for (const item of array(chunk.choices)) {
       const choice = object(item),
         index = Number(choice.index ?? 0),
         delta = object(choice.delta);
 
-      const current = this.choices.get(index) ?? {
+      const current: Choice = this.choices.get(index) ?? {
         role: "assistant",
         text: "",
         reasoning: "",
@@ -231,7 +261,7 @@ export class Reply {
     const idx = Number(event.index ?? 0);
     const block = this.blocks.get(idx);
 
-    switch (event.type) {
+    switch (string(event.type)) {
       case "message_start":
         this.message = { ...object(event.message) };
         break;
@@ -243,12 +273,18 @@ export class Reply {
         this.blocks.set(idx, { content: { ...object(event.content_block) }, partial: "" });
         break;
       case "content_block_delta": {
-        if (!block) break;
+        if (!block) {
+          break;
+        }
+
         const delta = object(event.delta);
 
-        for (const key of ["text", "thinking", "signature"])
-          if (Predicate.isString(delta[key]))
+        for (const key of ["text", "thinking", "signature"]) {
+          if (Predicate.isString(delta[key])) {
             block.content[key] = string(block.content[key]) + delta[key];
+          }
+        }
+
         block.partial += string(delta.partial_json);
         break;
       }
@@ -264,17 +300,26 @@ export class Reply {
     const answer = string(delta.content ?? delta.text ?? delta.partial_json);
     const reasoning = string(delta.thinking ?? delta.reasoning_content ?? delta.reasoning);
 
-    if ((answer || reasoning) && !this.first) this.first = now;
+    if ((answer || reasoning) && !this.first) {
+      this.first = now;
+    }
+
     this.thinkingChars += reasoning.length;
     this.answerChars += answer.length;
     this.measure(chunk, msg);
     this.guardLoop(reasoning + answer);
 
     if (collect) {
-      if (chunk.type) this.anthropic(chunk);
-      else this.chat(chunk);
-    } else if (chunk.type === "content_block_start") this.openBlock = Number(chunk.index);
-    else if (chunk.type === "content_block_stop") this.openBlock = undefined;
+      if (chunk.type) {
+        this.anthropic(chunk);
+      } else {
+        this.chat(chunk);
+      }
+    } else if (chunk.type === "content_block_start") {
+      this.openBlock = Number(chunk.index);
+    } else if (chunk.type === "content_block_stop") {
+      this.openBlock = undefined;
+    }
   }
 
   private measure(chunk: Json, msg: Json) {
@@ -299,14 +344,14 @@ export class Reply {
     this.unchecked += text.length;
 
     if (this.unchecked >= 160) {
-      this.tail = this.tail.slice(-12000);
+      this.tail = this.tail.slice(-12_000);
       this.cut = repeating(this.tail);
       this.unchecked = 0;
     }
   }
 
   finishStream(anthropic: boolean, model: string) {
-    if (!anthropic)
+    if (!anthropic) {
       return (
         frame({
           model,
@@ -314,6 +359,7 @@ export class Reply {
           choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
         }) + done
       );
+    }
 
     const stop =
       this.openBlock === undefined
@@ -338,25 +384,31 @@ export class Reply {
     const { message, usage, blocks, choices: parts, timings, cut } = this;
 
     return Effect.gen(function* () {
-      const base = { ...message, model, usage: usage };
+      const base = { ...message, model, usage };
 
       if (anthropic) {
         const content = [];
 
         for (const { partial, content: block } of blocks.values()) {
-          if (partial)
+          if (partial) {
             block.input = yield* readObject(partial).pipe(
               Effect.mapError(() => problem("Incomplete tool input", 502)),
             );
+          }
+
           content.push(block);
         }
 
-        if (!message.type) return yield* problem("Empty Anthropic response", 502);
+        if (!message.type) {
+          return yield* problem("Empty Anthropic response", 502);
+        }
 
         return cut ? { ...base, content, stop_reason: "end_turn" } : { ...base, content };
       }
 
-      if (!parts.size) return yield* problem("Empty chat response", 502);
+      if (!parts.size) {
+        return yield* problem("Empty chat response", 502);
+      }
 
       const choices = Array.from(parts, ([index, c]) => {
         const tool_calls = Array.from(c.tools.values(), (tool) => ({

@@ -1,17 +1,10 @@
 import { Clock, Effect, FileSystem, Path, Redacted, Schedule, Schema as S, Stream } from "effect";
 import { HttpClient, HttpClientRequest as Request } from "effect/http";
 import { gzipSync } from "node:zlib";
-import type { Job } from "./worker/engine.js";
+import type { Job } from "./model.js";
 import { channelKey } from "./worker/channel.js";
-import {
-  type Account,
-  Home,
-  gpu as accountGpu,
-  type Model,
-  type Settings,
-  problem,
-  randomKey,
-} from "./config.js";
+import { Home, gpu as accountGpu, problem, randomKey } from "./config.js";
+import type { Account, Model, Settings } from "./config.js";
 import { checked, run, start } from "./process.js";
 import { latest } from "./rendezvous.js";
 
@@ -51,12 +44,17 @@ const writeMetadata = Effect.fn("kaggle.metadata")(function* (plan: Launch, dir:
   const slug = plan.build ? "cllm-build-cache" : (a.kernel_slug ?? c.kernel_slug ?? "cllm-server");
   const ref = `${a.user}/${slug}`;
 
-  if (!a.user) return yield* problem(`Set the Kaggle username for ${a.name}`);
+  if (!a.user) {
+    return yield* problem(`Set the Kaggle username for ${a.name}`);
+  }
+
   const cache = home.file("state", a.name + ".cache");
   const datasets = m.dataset ? [m.dataset] : [];
 
-  if (!plan.build && (yield* fs.exists(cache)))
+  if (!plan.build && (yield* fs.exists(cache))) {
     datasets.push((yield* fs.readFileString(cache)).trim());
+  }
+
   yield* fs.writeFileString(
     path.join(dir, "kernel-metadata.json"),
     JSON.stringify({
@@ -88,8 +86,9 @@ export const renderKernel = Effect.fn("kernel.render")(function* (
   const workdir = a.provider === "colab" ? "/content/cllm" : "/kaggle/working";
   const gist = c.rendezvous === "gist";
 
-  if (gist ? !c.gist_token || !c.gist_id : !c.rendezvous_secret)
+  if (gist ? !c.gist_token || !c.gist_id : !c.rendezvous_secret) {
     return yield* problem("Configure rendezvous before launching. Run cllm init.");
+  }
 
   const chatTemplate = m.template
     ? yield* fs.readFileString(
@@ -121,14 +120,18 @@ export const renderKernel = Effect.fn("kernel.render")(function* (
   files["package.json"] = '{"type":"module"}';
   files["main.js"] = yield* fs.readFileString(home.asset("dist", "worker", "main.js"));
 
-  if (["swarm", "comfyui", "fastvideo", "diffusers"].includes(m.runtime))
+  if (["swarm", "comfyui", "fastvideo", "diffusers"].includes(m.runtime)) {
     files["gpu.py"] = yield* fs.readFileString(
       home.asset("kernel", m.runtime === "swarm" ? "shard.py" : "media.py"),
     );
+  }
 
-  if (m.runtime === "comfyui")
-    for (const name of ["comfy_video.py", "comfy_cllm_nodes.py"])
+  if (m.runtime === "comfyui") {
+    for (const name of ["comfy_video.py", "comfy_cllm_nodes.py"]) {
       files[name] = yield* fs.readFileString(home.asset("kernel", name));
+    }
+  }
+
   const template = yield* fs.readFileString(home.asset("kernel", "bootstrap.py"));
 
   const source = template.replace(
@@ -164,13 +167,13 @@ export const credentialText = Effect.fn("kaggle.credentialText")(function* ({
       ? "utf-16le"
       : bytes[0] === 0xfe && bytes[1] === 0xff
         ? "utf-16be"
-        : "utf-8";
+        : "utf8";
 
   return new TextDecoder(encoding).decode(bytes).trim();
 });
 
 export const readKaggleJson = Effect.fn("kaggle.credentials")(function* (file: string) {
-  return yield* S.decodeUnknownEffect(Credentials)(yield* credentialText({ file })).pipe(
+  return yield* S.decodeEffect(Credentials)(yield* credentialText({ file })).pipe(
     Effect.mapError(() => problem("Expected kaggle.json with username and key")),
   );
 });
@@ -196,8 +199,10 @@ export const kaggleEnv = Effect.fn("kaggle.environment")(function* ({
       home.expand(a.kaggle_json ?? path.join(a.kaggle_config_dir ?? "", "kaggle.json")),
     );
 
-    if (a.user && creds.username !== a.user)
+    if (a.user && creds.username !== a.user) {
       return yield* problem(`The Kaggle credentials do not match ${a.name}.`);
+    }
+
     env.KAGGLE_USERNAME = creds.username;
     env.KAGGLE_KEY = creds.key;
   } else if (a.access_token || a.kaggle_home) {
@@ -209,9 +214,14 @@ export const kaggleEnv = Effect.fn("kaggle.environment")(function* ({
 
     const token = yield* credentialText({ file });
 
-    if (!/^KGAT_\S+$/.test(token)) return yield* problem(`Invalid Kaggle token for ${a.name}.`);
+    if (!/^KGAT_\S+$/.test(token)) {
+      return yield* problem(`Invalid Kaggle token for ${a.name}.`);
+    }
+
     env.KAGGLE_API_TOKEN = Redacted.make(token);
-  } else return yield* problem(`Missing Kaggle credentials for ${a.name}`);
+  } else {
+    return yield* problem(`Missing Kaggle credentials for ${a.name}`);
+  }
 
   return env;
 });
@@ -223,7 +233,7 @@ export const kaggle = Effect.fn("kaggle.execute")(function* ({
 }: {
   config: Settings;
   account: Account;
-  args: string[];
+  args: Array<string>;
 }) {
   const env = yield* kaggleEnv({ account: a });
 
@@ -231,14 +241,17 @@ export const kaggle = Effect.fn("kaggle.execute")(function* ({
     Effect.timeout("5 minutes"),
   );
 
-  if (output.code === 0) return output.stdout.trim();
+  if (output.code === 0) {
+    return output.stdout.trim();
+  }
 
   if (
     /gpu.{0,50}(?:quota|limit).{0,30}(?:reached|exceed|exhaust)|(?:exceed|exhaust).{0,50}gpu.{0,20}quota/i.test(
       output.stderr + output.stdout,
     )
-  )
+  ) {
     return yield* problem("Kaggle GPU quota exhausted.", 503, "quota_exhausted");
+  }
 
   return yield* problem(
     `Kaggle ${args.slice(0, 2).join(" ")} failed. Check cllm kstatus.`,
@@ -257,7 +270,9 @@ export const kaggleUser = Effect.fn("kaggle.user")(function* ({
   const info = yield* kaggle({ config, account, args: ["config", "view"] });
   const user = info.match(/username:\s*([\w.-]+)/i)?.[1];
 
-  if (!user || user === "None") return yield* problem("Kaggle did not accept these credentials.");
+  if (!user || user === "None") {
+    return yield* problem("Kaggle did not accept these credentials.");
+  }
 
   return user;
 });
@@ -290,8 +305,10 @@ const release = Effect.fn("provider.release")(function* ({
   const fs = yield* FileSystem.FileSystem;
 
   if (account.provider === "colab") {
-    if (!ref.startsWith(`cllm-${account.name}-`) || !/^cllm-[\w-]+-[a-f0-9]{8}$/.test(ref))
+    if (!ref.startsWith(`cllm-${account.name}-`) || !/^cllm-[\w-]+-[a-f0-9]{8}$/.test(ref)) {
       return yield* problem("Session does not match the Colab account.");
+    }
+
     yield* checked({
       bin: account.colab_bin ?? "colab",
       args: ["--auth", account.auth ?? "oauth2", "stop", "-s", ref],
@@ -299,8 +316,10 @@ const release = Effect.fn("provider.release")(function* ({
   } else {
     const slug = account.kernel_slug ?? config.kernel_slug ?? "cllm-server";
 
-    if (ref !== `${account.user}/${slug}` && ref !== `${account.user}/cllm-build-cache`)
+    if (ref !== `${account.user}/${slug}` && ref !== `${account.user}/cllm-build-cache`) {
       return yield* problem("Session does not match the Kaggle account.");
+    }
+
     yield* kaggle({ config, account, args: ["kernels", "delete", ref, "-y"] });
   }
 
@@ -332,10 +351,11 @@ const track = Effect.fn("provider.track")(function* ({
           ),
         );
 
-      if (dir)
+      if (dir) {
         yield* kaggle({ config, account, args: ["kernels", "push", "-p", dir] }).pipe(
           Effect.onError(() => fs.remove(file).pipe(Effect.orDie)),
         );
+      }
     }),
     () =>
       release({ config, account, ref, file }).pipe(
@@ -363,13 +383,19 @@ export const recover = Effect.fn("provider.recover")(function* ({
 }) {
   const home = yield* Home;
   const fs = yield* FileSystem.FileSystem;
-  const stopped: string[] = [];
+  const stopped: Array<string> = [];
 
   for (const account of config.accounts) {
-    if (name && name !== account.name) continue;
+    if (name && name !== account.name) {
+      continue;
+    }
+
     const file = home.file("state", account.name + ".session");
 
-    if (!(yield* fs.exists(file))) continue;
+    if (!(yield* fs.exists(file))) {
+      continue;
+    }
+
     const ref = yield* fs.readFileString(file);
     yield* release({ config, account, ref, file });
     stopped.push(account.name);
@@ -396,14 +422,17 @@ const colabSession = Effect.fn("colab.session")(function* (
       Effect.timeout("6 minutes"),
     );
 
-    if (allocation.code === 0) return;
+    if (allocation.code === 0) {
+      return;
+    }
 
     if (
       /while allocating|allocation refused|service unavailable|timed out/i.test(
         allocation.stderr + allocation.stdout,
       )
-    )
+    ) {
       return yield* problem(`Waiting for a Colab ${gpu}`, 503, "capacity");
+    }
 
     return yield* problem(
       "Colab refused allocation. Check colab usage and your selected GPU.",
@@ -431,9 +460,11 @@ const colabSession = Effect.fn("colab.session")(function* (
     },
   });
 
-  return ssh.exitCode.pipe(
-    Effect.andThen(problem(`Colab session ${name} ended`, 503, "session_ended")),
-  );
+  return {
+    disconnected: ssh.exitCode.pipe(
+      Effect.andThen(problem(`Colab session ${name} ended`, 503, "session_ended")),
+    ),
+  };
 });
 
 export const healthy = Effect.fn("backend.health")(
@@ -445,7 +476,7 @@ export const healthy = Effect.fn("backend.health")(
     return response.status >= 200 && response.status < 300;
   },
   Effect.timeout("10 seconds"),
-  Effect.catch(() => Effect.succeed(false)),
+  Effect.orElseSucceed(() => false),
 );
 
 export const hostKernel = Effect.fn("kernel.host")(function* (
@@ -457,10 +488,13 @@ export const hostKernel = Effect.fn("kernel.host")(function* (
   const key = Redacted.make("cllm-" + (yield* randomKey(16)));
   const kernel = yield* renderKernel(plan, key);
   const since = Math.floor((yield* Clock.currentTimeMillis) / 1000) - 5;
-  let disconnected: Effect.Success<ReturnType<typeof colabSession>> = Effect.never;
+  let disconnected: Effect.Success<ReturnType<typeof colabSession>>["disconnected"] = Effect.never;
 
-  if (account.provider === "colab") disconnected = yield* colabSession(plan, kernel);
-  else yield* pushKernel({ config, account, kernel });
+  if (account.provider === "colab") {
+    ({ disconnected } = yield* colabSession(plan, kernel));
+  } else {
+    yield* pushKernel({ config, account, kernel });
+  }
 
   let nextStatus = since + 60;
 
@@ -490,21 +524,33 @@ export const hostKernel = Effect.fn("kernel.host")(function* (
         ),
       );
 
-      if (["COMPLETE", "ERROR", "CANCELED", "CANCELLED"].includes(status))
+      if (["COMPLETE", "ERROR", "CANCELED", "CANCELLED"].includes(status)) {
         return yield* problem(`Kaggle kernel ${kernel.ref} ended before startup (${status}).`, 503);
+      }
 
-      if (status === "RUNNING") onBoot();
+      if (status === "RUNNING") {
+        onBoot();
+      }
     }
 
-    if (!event) return false;
+    if (!event) {
+      return false;
+    }
+
     onBoot();
 
-    if (["error", "crash", "stopped"].includes(event.event))
+    if (["error", "crash", "stopped"].includes(event.event)) {
       return yield* problem(`${account.name} failed at ${event.stage ?? event.event}`, 503);
+    }
 
-    if (!event.url || !["alive", "ready"].includes(event.event)) return false;
+    if (!event.url || !["alive", "ready"].includes(event.event)) {
+      return false;
+    }
 
-    if (!(yield* healthy({ url: event.url, key }))) return false;
+    if (!(yield* healthy({ url: event.url, key }))) {
+      return false;
+    }
+
     onReady(event.url, key);
 
     return true;

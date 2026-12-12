@@ -3,23 +3,30 @@ import { Hex } from "effect/encoding";
 import { SecureRandom } from "effect/crypto";
 import { homedir, platform } from "node:os";
 
-export class Problem extends S.TaggedError<Problem>()("Problem", {
-  message: S.String,
-  status: S.Number,
-  code: S.String,
-}) {}
+import { Entry, Provider } from "./model.js";
+import type { Model } from "./model.js";
+
+export type { Entry, Model } from "./model.js";
+
+export class Problem extends S.TaggedError<Problem, { readonly brand: unique symbol }>()(
+  "Problem",
+  {
+    message: S.String,
+    status: S.Finite,
+    code: S.String,
+  },
+) {}
 
 export const problem = (message: string, status = 400, code = "invalid_request_error") =>
-  new Problem({ message, status, code });
+  Problem.make({ message, status, code });
 
 const text = S.optionalKey(S.String);
-const number = S.optionalKey(S.Number);
+const number = S.optionalKey(S.Finite);
 const bool = S.optionalKey(S.Boolean);
 const list = S.optionalKey(S.Array(S.String));
 const secret = S.optionalKey(S.RedactedFromValue(S.String));
 const positive = S.Int.check(S.isGreaterThan(0));
 const count = S.Int.check(S.isGreaterThanOrEqualTo(0));
-const Provider = S.Literals(["colab", "kaggle"]);
 
 export const tools = [
   "claude-code",
@@ -54,7 +61,7 @@ export const Account = S.Struct({
   disabled: bool,
 });
 
-export interface Account extends S.Schema.Type<typeof Account> {}
+export type Account = typeof Account.Type;
 
 const autoscale = S.Struct({
   enabled: S.optionalKey(S.Boolean),
@@ -85,7 +92,7 @@ export const Settings = S.Struct({
   default_video_model: text,
   account_allow_prefixes: list,
   relay_host: text,
-  relay_port: S.optionalKey(positive.check(S.isLessThanOrEqualTo(65535))),
+  relay_port: S.optionalKey(positive.check(S.isLessThanOrEqualTo(65_535))),
   gateway_api_key: secret,
   hf_token: secret,
   remote_enabled: bool,
@@ -129,7 +136,7 @@ export function normalize(raw: typeof Settings.Type) {
     relay_port: port,
     relay_host: raw.relay_host ?? "127.0.0.1",
     base: `http://127.0.0.1:${port}`,
-    session_seconds: raw.session_seconds ?? 39600,
+    session_seconds: raw.session_seconds ?? 39_600,
     prelaunch_lead_seconds: raw.prelaunch_lead_seconds ?? 1500,
     autoscale: {
       enabled: true,
@@ -158,18 +165,21 @@ export type Settings = ReturnType<typeof normalize>;
 export const restrictedKeys = new Set(["", "sk-change-me", "sk-cllm-local", "changeme"]);
 
 export const outputBudget = (context: number) =>
-  context >= 65536 ? 32768 : Math.min(16384, Math.floor(context / 2));
+  context >= 65_536 ? 32_768 : Math.min(16_384, Math.floor(context / 2));
 
 // Dense models slow down at depth. A measured reserve lets other models compact later.
 export function compactAt(key: string, ctx: number, reserve?: number) {
   const floor = Math.min(8192, ctx);
 
-  if (reserve !== undefined) return Math.max(floor, ctx - reserve);
+  if (reserve !== undefined) {
+    return Math.max(floor, ctx - reserve);
+  }
 
-  if (key.toLowerCase().includes("256k"))
-    return ctx > 220000 ? 150000 : Math.max(floor, ctx - 20000);
+  if (key.toLowerCase().includes("256k")) {
+    return ctx > 220_000 ? 150_000 : Math.max(floor, ctx - 20_000);
+  }
 
-  return ctx > 130000 ? 90000 : Math.max(1, Math.floor(ctx * 0.84));
+  return ctx > 130_000 ? 90_000 : Math.max(1, Math.floor(ctx * 0.84));
 }
 
 export const defaultColabGpu = "L4";
@@ -182,73 +192,20 @@ export const selectedGpu = (c: Settings, provider = c.runtime) =>
 export const gpu = (account?: Account) =>
   account?.provider === "colab" ? (account.gpu ?? defaultColabGpu) : "2xT4";
 
-const args = S.optionalKey(S.Array(S.Union([S.String, S.Number])));
-
-const Entry = S.Struct({
-  hf: text,
-  alias_of: text,
-  provider: S.optionalKey(Provider),
-  runtime: text,
-  kind: S.optionalKey(S.Literals(["chat", "image", "video"])),
-  quant: text,
-  file: text,
-  ctx: S.optionalKey(positive),
-  compact_reserve: S.optionalKey(positive),
-  vram_gb: number,
-  active_b: number,
-  desc: text,
-  tags: list,
-  args,
-  template: text,
-  mmproj: text,
-  mmproj_repo: text,
-  image_max_tokens: number,
-  pipeline: text,
-  opts: S.optionalKey(S.JsonObject),
-  setup: text,
-  start: text,
-  start_timeout: number,
-  llamacpp_build: text,
-  llamacpp_ref: text,
-  llamacpp_repo: text,
-  prefer_cached_binary: bool,
-  stages: number,
-  layers_per_stage: S.optionalKey(S.Array(S.Number)),
-  total_layers: number,
-  hidden_dim: number,
-  num_heads: number,
-  num_kv_heads: number,
-  head_dim: number,
-  num_experts: number,
-  vocab_size: number,
-  dataset: text,
-  spec_k: number,
-  draft_model: text,
-  draft_file: text,
-  draft_hf: text,
-  draft_quant: text,
-  draft_ngld: number,
-  draft_args: args,
-});
-
-export type Entry = typeof Entry.Type;
-
 const Registry = S.Struct({
   models: S.Record(S.String, Entry),
   engines: S.optionalKey(S.Record(S.String, Entry)),
 });
 
-const engines = ["llama.cpp", "vllm", "custom", "diffusers", "comfyui", "fastvideo", "swarm"];
-
-export interface Model extends Entry {
-  readonly key: string;
-  readonly target: string;
-  readonly hf: string;
-  readonly ctx: number;
-  readonly runtime: string;
-  readonly kind: "image" | "video" | "chat";
-  readonly engine?: string;
-}
+const engines = new Set([
+  "llama.cpp",
+  "vllm",
+  "custom",
+  "diffusers",
+  "comfyui",
+  "fastvideo",
+  "swarm",
+]);
 
 function incomplete(entry: Entry, runtime: string) {
   return (
@@ -272,17 +229,21 @@ export const resolveCatalog = Effect.fn("catalog.resolve")(function* (
       target = entry.alias_of;
       const parent = registry.models[target];
 
-      if (!Object.hasOwn(registry.models, target) || !parent || seen.has(target))
+      if (!Object.hasOwn(registry.models, target) || !parent || seen.has(target)) {
         return yield* problem(`Invalid model alias ${key} -> ${target}`);
+      }
+
       seen.add(target);
-      entry = { ...parent, ...entry, alias_of: parent.alias_of };
+      entry = Object.assign({}, parent, entry, { alias_of: parent.alias_of });
     }
 
     const name = entry.runtime ?? "llama.cpp";
-    const engine = engines.includes(name) ? undefined : name;
+    const engine = engines.has(name) ? undefined : name;
 
-    if (engine && !Object.hasOwn(registry.engines ?? {}, engine))
+    if (engine && !Object.hasOwn(registry.engines ?? {}, engine)) {
       return yield* problem(`Unknown engine ${name} in ${key}`);
+    }
+
     const resolved = engine ? { ...registry.engines?.[engine], ...entry } : entry;
     const runtime = engine ? "custom" : name;
 
@@ -294,14 +255,16 @@ export const resolveCatalog = Effect.fn("catalog.resolve")(function* (
           ? "video"
           : "chat");
 
-    if (!resolved.hf || incomplete(resolved, runtime))
+    if (!resolved.hf || incomplete(resolved, runtime)) {
       return yield* problem(`Incomplete ${runtime} configuration for ${key} in models.yaml`);
+    }
+
     models.set(key, {
       ...resolved,
       key,
       target,
       hf: resolved.hf,
-      ctx: resolved.ctx ?? 32768,
+      ctx: resolved.ctx ?? 32_768,
       engine,
       runtime,
       kind,
@@ -313,7 +276,7 @@ export const resolveCatalog = Effect.fn("catalog.resolve")(function* (
 
 export type Catalog = ReadonlyMap<string, Model>;
 
-export const randomKey = Effect.fn("config.randomKey")(function* (bytes = 32) {
+export const randomKey = Effect.fn("config.randomKey")(function* (bytes: number = 32) {
   return Hex.encode(yield* (yield* SecureRandom.SecureRandom).randomBytes(bytes));
 });
 
@@ -326,7 +289,7 @@ export const atomicWrite = Effect.fn("files.replace")(function* (file: string, c
   yield* fs.rename(staging, file);
 }, Effect.scoped);
 
-const makeHome = Effect.gen(function* () {
+const makeHome = Effect.fn("config.makeHome")(function* (rootOverride?: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -347,11 +310,12 @@ const makeHome = Effect.gen(function* () {
   const pkg = yield* path.fromFileUrl(new URL("../", import.meta.url));
 
   const root = expand(
-    yield* Config.String("CLLM_ROOT").pipe(Config.withDefault(path.join(base, "cllm"))),
+    rootOverride ??
+      (yield* Config.String("CLLM_ROOT").pipe(Config.withDefault(path.join(base, "cllm")))),
   );
 
-  const file = (...parts: string[]) => path.join(root, ...parts);
-  const asset = (...parts: string[]) => path.join(pkg, ...parts);
+  const file = (...parts: Array<string>) => path.join(root, ...parts);
+  const asset = (...parts: Array<string>) => path.join(pkg, ...parts);
 
   const config = file("config.yaml"),
     models = file("models.yaml");
@@ -362,10 +326,11 @@ const makeHome = Effect.gen(function* () {
     const source = yield* fs.readFileString(filename);
     const doc = (yield* yaml).parseDocument(source);
 
-    if (doc.errors.length)
+    if (doc.errors.length) {
       return yield* problem(
         `Invalid YAML in ${filename} at line ${doc.errors[0]?.linePos?.[0]?.line ?? "?"}`,
       );
+    }
 
     return doc;
   });
@@ -379,8 +344,9 @@ const makeHome = Effect.gen(function* () {
       ),
     );
 
-    if (new Set(raw.accounts.map((a) => a.name)).size !== raw.accounts.length)
+    if (new Set(raw.accounts.map((a) => a.name)).size !== raw.accounts.length) {
       return yield* problem("Duplicate account name");
+    }
 
     return normalize(raw);
   });
@@ -392,12 +358,15 @@ const makeHome = Effect.gen(function* () {
   });
 
   const edit = Effect.fn("config.edit")(function* (
-    changes: ReadonlyArray<readonly [string[], unknown]>,
-    filename = config,
+    changes: ReadonlyArray<readonly [Array<string>, unknown]>,
+    filename: string = config,
   ) {
     const doc = yield* readYaml(filename);
 
-    for (const [keys, value] of changes) doc.setIn(keys, value);
+    for (const [keys, value] of changes) {
+      doc.setIn(keys, value);
+    }
+
     yield* atomicWrite(filename, doc.toString({ lineWidth: 0 }));
   });
 
@@ -405,7 +374,10 @@ const makeHome = Effect.gen(function* () {
     settings: Partial<typeof Settings.Encoded>,
     backup = false,
   ) {
-    if (backup && (yield* fs.exists(config))) yield* fs.copyFile(config, config + ".bak");
+    if (backup && (yield* fs.exists(config))) {
+      yield* fs.copyFile(config, config + ".bak");
+    }
+
     yield* atomicWrite(
       config,
       (yield* yaml).stringify({
@@ -423,12 +395,17 @@ const makeHome = Effect.gen(function* () {
   });
 
   const prepare = Effect.fn("config.prepare")(function* (starter = true) {
-    for (const directory of ["state", "logs"])
+    for (const directory of ["state", "logs"]) {
       yield* fs.makeDirectory(file(directory), { recursive: true, mode: 0o700 });
+    }
 
-    if (!(yield* fs.exists(models))) yield* fs.copyFile(asset("models.yaml"), models);
+    if (!(yield* fs.exists(models))) {
+      yield* fs.copyFile(asset("models.yaml"), models);
+    }
 
-    if (starter && !(yield* fs.exists(config))) yield* initialize({});
+    if (starter && !(yield* fs.exists(config))) {
+      yield* initialize({});
+    }
   });
 
   return {
@@ -447,6 +424,12 @@ const makeHome = Effect.gen(function* () {
   };
 });
 
-export class Home extends Context.Service<Home, Effect.Success<typeof makeHome>>()("cllm/Home") {
-  static readonly layer = Layer.effect(Home, makeHome);
+export class Home extends Context.Service<Home, Effect.Success<ReturnType<typeof makeHome>>>()(
+  "cllm/Home",
+) {
+  static at(root?: string) {
+    return Layer.effect(Home, makeHome(root));
+  }
+
+  static readonly layer = Home.at();
 }

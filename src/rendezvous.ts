@@ -5,10 +5,11 @@ import {
   HttpClientRequest as Request,
   HttpClientResponse as Response,
 } from "effect/http";
-import { problem, type Settings } from "./config.js";
+import { problem } from "./config.js";
+import type { Settings } from "./config.js";
 
 const Announcement = S.Struct({
-  ts: S.Number,
+  ts: S.Finite,
   account: S.String,
   event: S.String,
   url: S.optionalKey(S.String),
@@ -34,10 +35,12 @@ export const latest = Effect.fn("rendezvous.latest")(function* ({
   channel: Redacted.Redacted<string>;
 }) {
   const secret = Redacted.value(channel);
-  const events: string[] = [];
+  const events: Array<string> = [];
 
   if (cfg.rendezvous === "gist") {
-    if (!cfg.gist_token || !cfg.gist_id) return yield* problem("Missing gist configuration");
+    if (!cfg.gist_token || !cfg.gist_id) {
+      return yield* problem("Missing gist configuration");
+    }
 
     const response = yield* HttpClient.execute(
       Request.get(`https://api.github.com/gists/${cfg.gist_id}`).pipe(
@@ -48,7 +51,9 @@ export const latest = Effect.fn("rendezvous.latest")(function* ({
     const gist = yield* Response.schemaBodyJson(Gist)(yield* Response.filterStatusOk(response));
     const row = gist.files[`s-${account}.json`]?.content;
 
-    if (row) events.push(unseal(secret, row) ?? "");
+    if (row) {
+      events.push(unseal(secret, row) ?? "");
+    }
   } else {
     const server = cfg.ntfy_server;
     const response = yield* HttpClient.get(`${server}/${topic(secret)}/json?poll=1&since=${since}`);
@@ -57,10 +62,15 @@ export const latest = Effect.fn("rendezvous.latest")(function* ({
     for (const line of text.split("\n")) {
       const row = parseRow(line);
 
-      if (Option.isNone(row)) continue;
+      if (Option.isNone(row)) {
+        continue;
+      }
+
       const event = unseal(secret, row.value.message);
 
-      if (event) events.push(event);
+      if (event) {
+        events.push(event);
+      }
     }
   }
 

@@ -1,14 +1,7 @@
 import { Clock, Console, Effect, FileSystem, Option, Schema as S, Stream } from "effect";
 import { HttpClient, HttpClientRequest as Request } from "effect/http";
-import {
-  selectedGpu,
-  gpuNames,
-  gpuMemory,
-  Home,
-  type Model,
-  problem,
-  type Settings,
-} from "./config.js";
+import { selectedGpu, gpuNames, gpuMemory, Home, problem } from "./config.js";
+import type { Model, Settings } from "./config.js";
 import { events, Reply } from "./protocol.js";
 import { Pool } from "./pool.js";
 
@@ -56,18 +49,18 @@ const devices = [...gpuNames, "2xT4"] as const;
 const sample = S.decodeUnknownOption(
   S.fromJsonString(
     S.Struct({
-      status: S.Number,
+      status: S.Finite,
       gpu: S.Literals(devices),
       model: S.String,
-      gen_tps: S.Number,
-      out: S.Number,
-      prompt_n: S.optionalKey(S.Number),
-      prompt_tps: S.optionalKey(S.NullOr(S.Number)),
+      gen_tps: S.Finite,
+      out: S.Finite,
+      prompt_n: S.optionalKey(S.Finite),
+      prompt_tps: S.optionalKey(S.NullOr(S.Finite)),
     }),
   ),
 );
 
-function median(values: number[]) {
+function median(values: Array<number>) {
   const sorted = values.toSorted((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
 
@@ -112,17 +105,19 @@ export const speed = Effect.fn("catalog.speed")(function* (c: Settings, key: str
   const models = yield* home.catalog();
   const model = models.get(key);
 
-  if (!model || model.kind !== "chat")
+  if (!model || model.kind !== "chat") {
     return yield* problem("Choose a chat model from cllm models.");
+  }
+
   const fs = yield* FileSystem.FileSystem;
   const file = home.file("logs", "requests.jsonl");
 
   const readings = new Map<
     string,
-    { model: Model; gpu: Gpu; decode: number[]; prefill: number[] }
+    { model: Model; gpu: Gpu; decode: Array<number>; prefill: Array<number> }
   >();
 
-  if (yield* fs.exists(file))
+  if (yield* fs.exists(file)) {
     yield* fs.stream(file).pipe(
       Stream.decodeText(),
       Stream.splitLines,
@@ -130,10 +125,16 @@ export const speed = Effect.fn("catalog.speed")(function* (c: Settings, key: str
         Effect.sync(() => {
           const row = Option.getOrUndefined(sample(line));
 
-          if (!row || row.status !== 200 || row.out < 64 || row.gen_tps <= 0) return;
+          if (!row || row.status !== 200 || row.out < 64 || row.gen_tps <= 0) {
+            return;
+          }
+
           const saved = models.get(row.model);
 
-          if (!saved) return;
+          if (!saved) {
+            return;
+          }
+
           const id = weights(saved) + "/" + row.gpu;
 
           const group = readings.get(id) ?? {
@@ -145,11 +146,16 @@ export const speed = Effect.fn("catalog.speed")(function* (c: Settings, key: str
 
           group.decode.push(row.gen_tps);
 
-          if (row.prompt_tps && (row.prompt_n ?? 0) >= 1024) group.prefill.push(row.prompt_tps);
+          if (row.prompt_tps && (row.prompt_n ?? 0) >= 1024) {
+            group.prefill.push(row.prompt_tps);
+          }
+
           readings.set(id, group);
         }),
       ),
     );
+  }
+
   const profile = size(model);
   const calibration = new Map<string, number>();
   const own = new Map<Gpu, { tps: number; prefill: number; n: number }>();
@@ -159,10 +165,13 @@ export const speed = Effect.fn("catalog.speed")(function* (c: Settings, key: str
     const tps = median(sample.decode);
     const s = size(m);
 
-    if (s.moe === profile.moe && s.gb) calibration.set(weights(m), (tps * s.gb) / factor(m, gpu));
+    if (s.moe === profile.moe && s.gb) {
+      calibration.set(weights(m), (tps * s.gb) / factor(m, gpu));
+    }
 
-    if (weights(m) === weights(model))
+    if (weights(m) === weights(model)) {
       own.set(gpu, { tps, prefill: median(sample.prefill), n: sample.decode.length });
+    }
   }
 
   const k = calibration.size >= 2 ? median([...calibration.values()]) : profile.moe ? 0.6 : 1;
@@ -203,10 +212,11 @@ export const speed = Effect.fn("catalog.speed")(function* (c: Settings, key: str
     `${key} (~${model.vram_gb ?? "?"} GB)\n  GPU     VRAM   tok/s   prefill  source`,
   );
 
-  for (const r of rows)
+  for (const r of rows) {
     yield* Console.log(
       `${r.gpu === current ? "*" : " "} ${r.gpu.padEnd(6)} ${String(gpuMemory[r.gpu]).padStart(5)} ${(r.tps ? r.tps.toFixed(1) : "?").padStart(7)} ${String(Math.round(r.prefill ?? 0) || "-").padStart(9)}  ${r.source}${r.fits ? "" : ", does not fit"}`,
     );
+  }
 });
 
 function benchBody(model: string) {
@@ -218,7 +228,7 @@ function benchBody(model: string) {
   let seed = 7;
 
   const notes = Array.from({ length: 1600 }, () => {
-    seed = (seed * 16807) % 2147483647;
+    seed = (seed * 16_807) % 2_147_483_647;
 
     return words[seed % words.length];
   }).join(" ");
@@ -247,18 +257,24 @@ const measure = Effect.fn("benchmark.measure")(function* (c: Settings, key: stri
 
   const response = yield* HttpClient.execute(req);
 
-  if (response.status >= 400)
+  if (response.status >= 400) {
     return yield* problem(
       `Benchmark failed. HTTP ${response.status} ${(yield* response.text).slice(0, 400)}`,
     );
+  }
+
   const reply = new Reply();
   yield* events(response.stream).pipe(
     Stream.runForEach((chunk) =>
       Effect.gen(function* () {
-        if (!chunk) return;
+        if (!chunk) {
+          return;
+        }
 
-        if (chunk.error)
+        if (chunk.error) {
           return yield* problem("Benchmark failed. " + JSON.stringify(chunk.error).slice(0, 300));
+        }
+
         reply.observe(chunk, yield* Clock.currentTimeMillis, false);
       }),
     ),
@@ -270,7 +286,10 @@ const measure = Effect.fn("benchmark.measure")(function* (c: Settings, key: stri
       (reply.first && elapsed > 0 ? (reply.output - 1) / elapsed : 0),
   );
 
-  if (tps <= 0) return yield* problem("No token timings returned by model.");
+  if (tps <= 0) {
+    return yield* problem("No token timings returned by model.");
+  }
+
   yield* Console.log(
     `${key}  ${tps.toFixed(1)} tok/s decode, ${reply.timings.prompt_per_second ?? "-"} tok/s prefill`,
   );
@@ -286,16 +305,21 @@ export const bench = Effect.fn("benchmark.run")(function* (
   const dir = home.file("state", "bench");
   yield* fs.makeDirectory(dir, { recursive: true });
 
-  if (!key)
+  if (!key) {
     return yield* Console.log(
       "queued benches: " +
         ((yield* fs.readDirectory(dir)).map(decodeURIComponent).join(", ") || "none"),
     );
+  }
 
-  if ((yield* home.catalog()).get(key)?.kind !== "chat")
+  if ((yield* home.catalog()).get(key)?.kind !== "chat") {
     return yield* problem("Choose a chat model.");
+  }
 
-  if (!next) return yield* measure(c, key);
+  if (!next) {
+    return yield* measure(c, key);
+  }
+
   const name = encodeURIComponent(key);
   yield* fs.writeFileString(home.file("state", "bench", name), "");
   yield* Console.log(`Queued ${key} for its next idle period.`);
@@ -307,10 +331,16 @@ export const benchIdle = Effect.fn("benchmark.idle")(function* () {
   const home = yield* Home;
 
   for (const b of pool.running()) {
-    if (b.endpoint?.inflight || pool.waiting(b.model.key)) continue;
+    if (b.endpoint?.inflight || pool.waiting(b.model.key)) {
+      continue;
+    }
+
     const file = home.file("state", "bench", encodeURIComponent(b.model.key));
 
-    if (!(yield* fs.exists(file))) continue;
+    if (!(yield* fs.exists(file))) {
+      continue;
+    }
+
     yield* fs.remove(file);
     yield* measure(pool.settings, b.model.key);
   }

@@ -27,7 +27,7 @@ const env = {
 const npm = (...args) =>
   execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
     encoding: "utf8",
-    timeout: 180000,
+    timeout: 180_000,
   });
 
 const installed = join(base, "node_modules", "@microck", "cllm");
@@ -40,7 +40,7 @@ const runWith = async (environment, ...args) => {
     cwd: base,
     env: environment,
     encoding: "utf8",
-    timeout: 30000,
+    timeout: 30_000,
   });
 
   return stdout.trim();
@@ -67,8 +67,10 @@ try {
     "kernel/media.py",
     "dist/worker/main.js",
     "templates/qwen3.6.jinja",
-  ])
+  ]) {
     assert.ok(existsSync(join(installed, file)), file);
+  }
+
   assert.ok(!existsSync(join(installed, "gateway")));
   const help = await run("--help");
   assert.match(help, /ensure-serve/);
@@ -127,8 +129,12 @@ try {
   );
   const service = await run("install-service", "--print");
 
-  if (process.platform === "win32") assert.match(service, /<LogonTrigger>/);
-  else assert.match(service, /PATH/);
+  if (process.platform === "win32") {
+    assert.match(service, /<LogonTrigger>/);
+  } else {
+    assert.match(service, /PATH/);
+  }
+
   await run("uninstall", "--dry-run");
   assert.equal(parse(get("config.yaml")).default_model, "validate-3b");
   const socket = createServer();
@@ -142,7 +148,7 @@ try {
   );
   const url = "http://127.0.0.1:" + port;
   const registry = parse(get("models.yaml"));
-  registry.models["qwen3.6-35b"].compact_reserve = 32768;
+  registry.models["qwen3.6-35b"].compact_reserve = 32_768;
   writeFileSync(join(root, "models.yaml"), stringify(registry));
   const other = join(base, "unused");
   daemon = spawn(process.execPath, [cli, "serve", "--root", root, "--no-supervisor"], {
@@ -203,15 +209,15 @@ try {
           CLLM_AUTO_COMPACT_CTX: undefined,
           ...overrides,
         },
-        timeout: 10000,
+        timeout: 10_000,
       });
 
       return Number(readFileSync(limits, "utf8"));
     };
 
-    assert.equal(await launch(), 229376);
-    assert.equal(await launch({ CLLM_CTX: "65536" }), 55050);
-    assert.equal(await launch({ CLLM_AUTO_COMPACT_CTX: "120000" }), 120000);
+    assert.equal(await launch(), 229_376);
+    assert.equal(await launch({ CLLM_CTX: "65536" }), 55_050);
+    assert.equal(await launch({ CLLM_AUTO_COMPACT_CTX: "120000" }), 120_000);
     await assert.rejects(launch({ CLLM_AUTO_COMPACT_CTX: "400000" }), /CLLM_AUTO_COMPACT_CTX/);
 
     const message = {
@@ -228,7 +234,7 @@ try {
       env,
       cwd: base,
       encoding: "utf8",
-      timeout: 10000,
+      timeout: 10_000,
     });
 
     request.child.stdin.end(JSON.stringify(message) + "\n");
@@ -242,7 +248,7 @@ try {
 
   await run("stop");
   assert.equal((await exit)[0], 0);
-  console.log("Installed package and isolated CLI workflow passed.");
+  process.stdout.write("Installed package and isolated CLI workflow passed.\n");
 } finally {
   if (daemon && daemon.exitCode === null) {
     daemon.kill();

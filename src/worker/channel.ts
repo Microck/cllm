@@ -18,7 +18,9 @@ export function seal(secret: string, message: string) {
 export function unseal(secret: string, message: string) {
   const raw = Buffer.from(message, "base64url");
 
-  if (raw.length < 28) return;
+  if (raw.length < 28) {
+    return;
+  }
 
   try {
     const decipher = createDecipheriv(
