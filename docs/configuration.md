@@ -13,6 +13,18 @@ The directory contains your private configuration, a writable `models.yaml`, log
 
 Use only accounts and workloads allowed by the provider. Set `autoscale.max_backends` to limit simultaneous allocations. This limits jobs, not spending. Check provider usage and use `cllm autoscale off` for manual launches.
 
+## Continue
+
+Start Continue once, then run `cllm connect continue` and reload Continue. Select **cllm (cloud GPU)**. The command adds an OpenAI model to `~/.continue/config.yaml`. If you only have a legacy `config.json`, create a YAML profile in Continue before running setup. Run `cllm connect continue --undo` to restore the previous file. Undo stops if you edited the file after setup.
+
+## Claude Code context
+
+`claude-cllm` uses the active backend's context, or the catalog entry before a GPU starts. For a routed session it uses the smallest applicable limits. Inspect `compact_at` on the local `/admin/api/state` endpoint to see the configured threshold. Claude Code controls when summarization actually happens.
+
+Set `compact_reserve` on an individual chat model in `models.yaml` to leave space for the next turn and summary. For example, `compact_reserve: 32768` on a 262144-token model sets the threshold to 229376. The threshold stays at or above 8192 tokens unless the entire window is smaller.
+
+Without a reserve, the threshold is 84% of the window, or 90000 tokens above 130000. For model keys containing `256k`, it leaves 20000 tokens free or uses 150000 above 220000. Set `CLLM_CTX` to request a smaller window for one launch. That recalculates the default threshold for the new size. Set `CLLM_AUTO_COMPACT_CTX` to choose an explicit threshold between 1 and the effective context size.
+
 ## Access
 
 The gateway listens on loopback by default. Local clients can supply `sk-cllm-local` when a client insists on a key. For other devices use `cllm serve --remote` or configure a reachable `relay_host`. Remote model requests need the generated `gateway_api_key` as a bearer token or `x-api-key`. Keep the admin and tool interfaces local. Treat local users and programs that can access the gateway as trusted.

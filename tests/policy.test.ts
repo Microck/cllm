@@ -1,7 +1,8 @@
 import { it } from "@effect/vitest";
 import { expect } from "vitest";
+import { parse } from "yaml";
 import { Effect, Redacted } from "effect";
-import { normalize, resolveCatalog, type Model } from "../src/config.js";
+import { compactAt, normalize, resolveCatalog, type Model } from "../src/config.js";
 import {
   Demand,
   plan,
@@ -186,6 +187,33 @@ it("matches split GGUF weights, ignores projectors and chooses compatible vLLM p
       ?.entry.args,
   ).toContain("qwen3_coder");
   expect(size(model)).toEqual({ gb: (3 * 4.89) / 8, moe: true });
+});
+
+it("keeps room for compaction without exceeding the backend context", () => {
+  expect(compactAt("dense", 32768)).toBe(27525);
+  expect(compactAt("dense", 131072)).toBe(90000);
+  expect(compactAt("dense-256k", 262144)).toBe(150000);
+  expect(compactAt("dense-256k", 131072)).toBe(111072);
+  expect(compactAt("hybrid", 262144, 32768)).toBe(229376);
+  expect(compactAt("small", 16384, 15000)).toBe(8192);
+  expect(compactAt("tiny", 4096, 1024)).toBe(4096);
+});
+
+it("rejects malformed Continue model lists and creates a valid empty profile", () => {
+  const configureContinue = (yaml: string) =>
+    configure("continue", false, yaml, "http://localhost:8080", 8192);
+
+  expect(parse(configureContinue(""))).toMatchObject({
+    name: "cllm",
+    version: "0.0.1",
+    schema: "v1",
+    models: [{ provider: "openai", model: "cllm", apiBase: "http://localhost:8080/v1" }],
+  });
+  expect(() =>
+    configureContinue("models: [{ provider: openai, model: cllm, apiBase: other }]"),
+  ).toThrow(/another API base/);
+  expect(() => configureContinue("models: [")).toThrow();
+  expect(() => configureContinue("models: wrong")).toThrow();
 });
 
 it("round-trips JSONC and TOML client edits without duplicate providers", () => {

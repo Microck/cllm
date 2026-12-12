@@ -146,6 +146,18 @@ export const restrictedKeys = new Set(["", "sk-change-me", "sk-cllm-local", "cha
 export const outputBudget = (context: number) =>
   context >= 65536 ? 32768 : Math.min(16384, Math.floor(context / 2));
 
+// Dense models slow down at depth. A measured reserve lets other models compact later.
+export function compactAt(key: string, ctx: number, reserve?: number) {
+  const floor = Math.min(8192, ctx);
+
+  if (reserve !== undefined) return Math.max(floor, ctx - reserve);
+
+  if (key.toLowerCase().includes("256k"))
+    return ctx > 220000 ? 150000 : Math.max(floor, ctx - 20000);
+
+  return ctx > 130000 ? 90000 : Math.max(1, Math.floor(ctx * 0.84));
+}
+
 export const defaultColabGpu = "L4";
 
 export const selectedGpu = (c: Settings, provider = c.runtime) =>
@@ -167,6 +179,7 @@ const Entry = S.Struct({
   quant: text,
   file: text,
   ctx: S.optionalKey(positive),
+  compact_reserve: S.optionalKey(positive),
   vram_gb: number,
   active_b: number,
   desc: text,

@@ -20,7 +20,7 @@ To build from this checkout, run these commands instead.
 ```sh
 npm ci
 npm pack
-npm install -g ./microck-cllm-0.8.0.tgz
+npm install -g ./microck-cllm-0.9.0.tgz
 ```
 
 ## Choose a provider
@@ -56,12 +56,24 @@ OpenAI clients use `http://127.0.0.1:8080/v1`. Anthropic clients use `http://127
 
 | Task | Command |
 | --- | --- |
-| List models or change the default | `cllm models`, `cllm model KEY` |
+| List models or change the default | `cllm models`, `cllm models --json`, `cllm model KEY` |
+| Add or remove the Continue provider | `cllm connect continue`, `cllm connect continue --undo` |
 | Inspect weights and memory before adding a model | `cllm add ORG/REPO --dry-run` |
 | Prewarm or rotate a GPU | `cllm up --model KEY`, `cllm rotate` |
 | Compare estimates and actual throughput | `cllm speed KEY`, `cllm bench KEY` |
 | Manage background startup | `cllm install-service --print` |
 | Inspect a command's options | `cllm COMMAND --help` |
+
+## Streaming examples
+
+With the gateway running, run `npm ci` in this checkout and try either SDK. Each example sends a real prompt and can start a GPU.
+
+```sh
+node examples/openai-chat.ts
+node examples/anthropic-messages.ts
+```
+
+Both use the local gateway and the current model. Set `CLLM_URL` to the gateway origin without `/v1`, `CLLM_MODEL` to a catalog key and `CLLM_API_KEY` to your gateway key when connecting remotely.
 
 ## Guides
 

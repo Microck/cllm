@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { ConfigProvider, Layer, Console, Effect, Option, Schema as S } from "effect";
 import { Argument as A, Command as C, Flag as F } from "effect/cli";
-import { gpuNames, Home, problem, type Settings } from "./config.js";
+import { gpuNames, Home, problem, type Model, type Settings } from "./config.js";
 import { serve, serverLayer } from "./relay.js";
 import { ensure, main, manage, request, showStatus, version } from "./runtime.js";
 import { accounts, cache, kstatus } from "./accounts.js";
@@ -23,6 +23,7 @@ const model = opt("model"),
   account = opt("account");
 
 const describe = C.withDescription;
+const modelSource = (m: Model) => (m.quant ? `${m.hf}:${m.quant}` : m.hf);
 
 const init = C.make(
   "init",
@@ -239,15 +240,33 @@ const commands = [
         }),
       ),
   ).pipe(describe("Show or change autoscaling")),
-  C.make("models", {}, () =>
+  C.make("models", { json: flag("json") }, ({ json }) =>
     configured((c) =>
       Effect.gen(function* () {
         const catalog = yield* (yield* Home).catalog();
 
+        if (json) {
+          const rows = Array.from(catalog.values(), (m) => ({
+            key: m.key,
+            default: m.key === c.default_model,
+            kind: m.kind,
+            vram_gb: m.vram_gb ?? null,
+            desc: m.desc ?? "",
+            ...(m.kind === "chat"
+              ? {
+                  id: m.target !== m.key ? m.target : modelSource(m),
+                  ctx: m.ctx,
+                }
+              : { hf: m.hf }),
+          }));
+
+          return yield* Console.log(JSON.stringify(rows, null, 2));
+        }
+
         const lines = Array.from(
           catalog.values(),
           (m) =>
-            `${m.key === c.default_model ? "*" : " "} ${m.key.padEnd(38)} ${m.runtime.padEnd(10)} ${m.kind === "chat" ? m.ctx : m.kind}  ${m.hf}${m.quant ? ":" + m.quant : ""}`,
+            `${m.key === c.default_model ? "*" : " "} ${m.key.padEnd(38)} ${m.runtime.padEnd(10)} ${m.kind === "chat" ? m.ctx : m.kind}  ${modelSource(m)}`,
         );
 
         yield* Console.log(lines.join("\n"));

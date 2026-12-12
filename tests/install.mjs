@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,9 +80,37 @@ try {
   assert.equal(await run("model", "validate-3b"), "validate-3b");
   assert.equal(await run("model"), "validate-3b");
   assert.match(await run("models"), /qwen3\.6-35b-abliterated/);
+  const catalog = JSON.parse(await run("models", "--json"));
+  const defaults = catalog.filter((row) => row.default);
+  assert.equal(defaults.length, 1);
+  assert.equal(defaults[0].key, "validate-3b");
+  assert.match(defaults[0].id, /:Q4_K_M$/);
+  assert.equal(defaults[0].ctx, 8192);
+  assert.ok(catalog.some((row) => row.kind === "image" && row.hf && !row.id));
   assert.match(await run("speed", "validate-3b"), /tok\/s/);
   await run("connect", "opencode");
   await run("connect", "opencode", "--undo");
+  const dir = join(base, ".continue");
+  const profile = join(dir, "config.yaml");
+  await assert.rejects(run("connect", "continue"), /Start Continue/);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "config.json"), "{}");
+  await assert.rejects(run("connect", "continue"), /legacy config.json/);
+  const original = "name: dev\nmodels:\n  - name: local # keep\n    provider: ollama\n";
+  writeFileSync(profile, original);
+  await assert.rejects(run("connect", "continue", "--mcp"), /model setup only/);
+  await run("connect", "continue");
+  await run("connect", "continue");
+  const edited = readFileSync(profile, "utf8");
+  assert.match(edited, /# keep/);
+  const { models } = parse(edited);
+  assert.deepEqual(
+    models.map((m) => m.provider),
+    ["ollama", "openai"],
+  );
+  assert.equal(models[1].apiBase, `http://127.0.0.1:${config.relay_port}/v1`);
+  await run("connect", "continue", "--undo");
+  assert.equal(readFileSync(profile, "utf8"), original);
   await run("litellm-config");
   assert.equal(
     parse(get("litellm/config.yaml")).general_settings.master_key,
@@ -104,6 +132,9 @@ try {
     stringify({ ...config, accounts: [], relay_port: port }),
   );
   const url = "http://127.0.0.1:" + port;
+  const registry = parse(get("models.yaml"));
+  registry.models["qwen3.6-35b"].compact_reserve = 32768;
+  writeFileSync(join(root, "models.yaml"), stringify(registry));
   const other = join(base, "unused");
   daemon = spawn(process.execPath, [cli, "serve", "--root", root, "--no-supervisor"], {
     cwd: base,
@@ -144,6 +175,36 @@ try {
   assert.deepEqual(await ping.json(), { jsonrpc: "2.0", id: 1, result: {} });
 
   if (process.platform !== "win32") {
+    // Capture what the installed launcher passes to Claude without contacting a model.
+    const launcher = join(installed, "dist", "claude.js");
+    const limits = join(base, "claude-limits");
+    writeFileSync(
+      join(base, "claude"),
+      '#!/bin/sh\necho "$CLAUDE_CODE_MAX_CONTEXT_TOKENS" > claude-limits\n',
+      { mode: 0o700 },
+    );
+
+    const launch = async (overrides = {}) => {
+      await execute(process.execPath, [launcher, "--model", "qwen3.6-35b"], {
+        cwd: base,
+        env: {
+          ...env,
+          PATH: base,
+          CLLM_CTX: undefined,
+          CLLM_AUTO_COMPACT_CTX: undefined,
+          ...overrides,
+        },
+        timeout: 10000,
+      });
+
+      return Number(readFileSync(limits, "utf8"));
+    };
+
+    assert.equal(await launch(), 229376);
+    assert.equal(await launch({ CLLM_CTX: "65536" }), 55050);
+    assert.equal(await launch({ CLLM_AUTO_COMPACT_CTX: "120000" }), 120000);
+    await assert.rejects(launch({ CLLM_AUTO_COMPACT_CTX: "400000" }), /CLLM_AUTO_COMPACT_CTX/);
+
     const message = {
       jsonrpc: "2.0",
       id: 2,

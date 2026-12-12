@@ -1,9 +1,31 @@
 #!/usr/bin/env node
 import { Config, Effect, Stdio } from "effect";
-import { Home, problem, outputBudget } from "./config.js";
+import { Home, compactAt, problem, outputBudget } from "./config.js";
 import { ensure, main, request } from "./runtime.js";
-import { array, object, string } from "./protocol.js";
+import { array, object, string, type Json } from "./protocol.js";
 import { start } from "./process.js";
+
+const contextLimits = Effect.fn("claude.contextLimits")(function* (model: string, rows: Json[]) {
+  // A routed session must fit every eligible backend, including mixed context sizes.
+  const window = rows.length ? Math.min(...rows.map((row) => Number(row.ctx))) : 32768;
+  const ctx = yield* Config.Int("CLLM_CTX").pipe(Config.withDefault(window));
+
+  if (ctx <= 0 || (rows.length && ctx > window))
+    return yield* problem(`CLLM_CTX must be between 1 and ${window}.`);
+
+  const thresholds = rows.map((row) =>
+    ctx === window ? Number(row.compact_at) : compactAt(string(row.target), ctx),
+  );
+
+  const threshold = rows.length ? Math.min(...thresholds) : compactAt(model, ctx);
+
+  const compact = yield* Config.Int("CLLM_AUTO_COMPACT_CTX").pipe(Config.withDefault(threshold));
+
+  if (!Number.isSafeInteger(compact) || compact <= 0 || compact > ctx)
+    return yield* problem(`CLLM_AUTO_COMPACT_CTX must be between 1 and ${ctx}.`);
+
+  return { ctx, compact };
+});
 
 const launch = Effect.gen(function* () {
   const home = yield* Home;
@@ -26,16 +48,16 @@ const launch = Effect.gen(function* () {
       ? cfg.default_model
       : "cllm");
 
-  const live = pool
-    .filter((b) => model === "cllm" || b.model_key === model)
-    .map((b) => Number(b.ctx))
-    .filter((n) => n > 0);
+  const rows = pool.filter((b) => model === "cllm" || b.model_key === model);
 
-  const entry = array(state.models)
-    .map(object)
-    .find((m) => string(m.key) === model);
+  if (!rows.length) {
+    const key = model === "cllm" ? cfg.default_model : model;
+    const entry = array(state.models).find((m) => object(m).key === key);
 
-  const ctx = live.length ? Math.min(...live) : Number(entry?.ctx ?? 32768);
+    if (entry) rows.push(object(entry));
+  }
+
+  const { ctx, compact } = yield* contextLimits(model, rows);
 
   const limit = yield* Config.String("CLLM_MAX_OUTPUT").pipe(
     Config.withDefault(String(outputBudget(ctx))),
@@ -53,7 +75,7 @@ const launch = Effect.gen(function* () {
     ANTHROPIC_AUTH_TOKEN: yield* Config.String("CLLM_API_KEY").pipe(
       Config.withDefault("sk-cllm-local"),
     ),
-    CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx),
+    CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(compact),
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: limit,
     CLAUDE_CODE_SUBAGENT_MODEL: model,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

@@ -1,6 +1,6 @@
 {
   "name": "@microck/cllm",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Serve open-weight models on Colab or Kaggle through a local OpenAI and Anthropic gateway",
   "license": "MIT",
   "repository": "github:Microck/cllm",
@@ -17,7 +17,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node build.mjs",
     "prepack": "npm run build",
     "check": "tsc --noEmit && npm run lint",
     "test": "vitest run",
@@ -25,17 +25,19 @@
     "lint": "rolldown node_modules/oxlint-plugin-anti-slop/src/index.ts -p node -f esm -o node_modules/.cache/anti-slop.mjs && oxlint src tests"
   },
   "dependencies": {
-    "@effect/platform-node": "4.2.1",
-    "effect": "4.2.1",
     "jsonc-parser": "3.3.1",
     "sharp": "0.35.6",
     "smol-toml": "1.9.1",
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "@effect/platform-node": "4.2.1",
     "@effect/vitest": "4.2.1",
     "@types/node": "22.20.8",
     "@types/ws": "8.18.2",
+    "effect": "4.2.1",
+    "openai": "7.74.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-plugin-anti-slop": "https://codeload.github.com/dmmulroy/anti-slop/tar.gz/63dbb09f73438e550a6991dc6d778f979ffbf183",

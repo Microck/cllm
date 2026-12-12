@@ -12,5 +12,5 @@
     "noUnusedParameters": true,
     "noEmitOnError": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "examples"]
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 (2026-12-12)
+
+- The CLI and gateway start faster and use less memory. On a shared Linux ARM64 host, median `cllm model` startup fell from 1.73 s to 0.37 s and gateway resident memory fell from 185 MiB to 101 MiB compared with the previous TypeScript build.
+- Use `cllm models --json` to read the catalog from scripts and `cllm connect continue` to add a Continue model. Run `cllm connect continue --undo` to restore your previous profile.
+- `claude-cllm` now reserves room for summarization. Set `compact_reserve` on a model or `CLLM_AUTO_COMPACT_CTX` for one launch. The gateway reports `compact_at` for models and live backends.
+- Windows login tasks no longer require a case-sensitive `PATH` setting. The repository includes streaming TypeScript examples for the OpenAI and Anthropic SDKs.
+
 ## 0.8.0 (2026-12-12)
 
 - **Breaking change.** The CLI and gateway now run on Node.js 22.19 or newer. The npm package includes both `cllm` and `claude-cllm` and no longer installs a Python gateway. Provider CLIs and remote GPU engines still have their own dependencies.

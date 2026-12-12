@@ -119,9 +119,7 @@ export const renderKernel = Effect.fn("kernel.render")(function* (
 
   const files: Record<string, string> = {};
   files["package.json"] = '{"type":"module"}';
-
-  for (const name of ["main.js", "proxy.js", "engine.js", "channel.js"])
-    files[name] = yield* fs.readFileString(home.asset("dist", "worker", name));
+  files["main.js"] = yield* fs.readFileString(home.asset("dist", "worker", "main.js"));
 
   if (["swarm", "comfyui", "fastvideo", "diffusers"].includes(m.runtime))
     files["gpu.py"] = yield* fs.readFileString(

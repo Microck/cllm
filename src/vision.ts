@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import sharp from "sharp";
 import { array, object, string, type Json } from "./protocol.js";
 import { problem } from "./config.js";
 
@@ -18,6 +17,7 @@ const describe = Effect.fn("vision.describe")(function* (part: Json, index: numb
 
   return yield* Effect.tryPromise({
     try: async () => {
+      const { default: sharp } = await import("sharp");
       const image = sharp(Buffer.from(encoded, "base64"), { limitInputPixels: 40000000 });
       const { width, height, format } = await image.metadata();
 

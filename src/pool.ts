@@ -10,7 +10,7 @@ import {
   Schema as S,
 } from "effect";
 import { HttpClient, HttpClientRequest as Request } from "effect/http";
-import { Home, type Model, type Settings, atomicWrite, gpu, problem } from "./config.js";
+import { Home, type Model, type Settings, atomicWrite, compactAt, gpu, problem } from "./config.js";
 import {
   Demand,
   type Backend,
@@ -49,6 +49,24 @@ export const Control = S.Struct({
   count: S.optionalKey(S.Int.check(S.isGreaterThanOrEqualTo(0))),
 });
 
+function contextFields(m: Model) {
+  return {
+    ctx: m.ctx,
+    target: m.target,
+    compact_at: compactAt(m.target, m.ctx, m.compact_reserve),
+  };
+}
+
+function catalogRows(models: Map<string, Model>) {
+  return Array.from(models.values(), (m) => ({
+    key: m.key,
+    hf: m.hf,
+    kind: m.kind,
+    runtime: m.runtime,
+    ...contextFields(m),
+  }));
+}
+
 export const makePool = Effect.gen(function* () {
   const home = yield* Home;
   const fs = yield* FileSystem.FileSystem;
@@ -64,8 +82,16 @@ export const makePool = Effect.gen(function* () {
     for (const [name, h] of Object.entries(saved)) history.set(name, h);
   }
 
+  const revision = Effect.gen(function* () {
+    const stats = yield* Effect.forEach([home.config, home.models], (file) => fs.stat(file));
+
+    return stats.map((s) => Option.getOrUndefined(s.mtime)?.getTime() + "/" + s.size).join(",");
+  });
+
+  let lastRead = yield* revision;
   let config = yield* home.load();
   let models = yield* home.catalog();
+  let rows = catalogRows(models);
   const running = () => [...pool.values()].filter((b) => b.endpoint && !b.stopping);
   let local: Endpoint | undefined;
   let autoscale = false;
@@ -472,18 +498,13 @@ export const makePool = Effect.gen(function* () {
     }
   });
 
-  let lastRead = "";
-
   const refresh = Effect.fn("pool.refresh")(function* () {
-    const stats = yield* Effect.forEach([home.config, home.models], (file) => fs.stat(file));
+    const current = yield* revision;
 
-    const revision = stats
-      .map((s) => Option.getOrUndefined(s.mtime)?.getTime() + "/" + s.size)
-      .join(",");
-
-    if (revision === lastRead) return;
+    if (current === lastRead) return;
     [config, models] = yield* Effect.all([home.load(), home.catalog()], { concurrency: 2 });
-    lastRead = revision;
+    rows = catalogRows(models);
+    lastRead = current;
   });
 
   function snapshot() {
@@ -495,7 +516,7 @@ export const makePool = Effect.gen(function* () {
       pool: running().map((b) => ({
         account: b.account.name,
         model_key: b.model.key,
-        ctx: b.model.ctx,
+        ...contextFields(b.model),
         healthy: !b.failures,
         mins_left: Math.floor(remaining(b, now) / 60),
       })),
@@ -508,13 +529,7 @@ export const makePool = Effect.gen(function* () {
               status: b.booted ? "RUNNING" : "QUEUED",
             },
       ),
-      models: [...models.values()].map(({ key, hf, ctx, kind, runtime }) => ({
-        key,
-        hf,
-        ctx,
-        kind,
-        runtime,
-      })),
+      models: rows,
     };
   }
 

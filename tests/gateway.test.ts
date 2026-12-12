@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { expect, it } from "vitest";
 
+const execute = promisify(execFile);
+
 async function listen(server: Server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -47,7 +49,8 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
       for (const item of [
         { type: "message_start", message: { type: "message", model: "old" } },
         { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-        { type: "content_block_delta", index: 0, delta: { text: "test" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "test" } },
+        { type: "content_block_stop", index: 0 },
         { type: "message_stop" },
       ])
         res.write("event: " + item.type + "\ndata: " + JSON.stringify(item) + "\n\n");
@@ -153,6 +156,19 @@ it("serves both protocols, isolates credentials and releases a cancelled convers
     expect(logs).toContain('"out":12');
     expect(logs).not.toContain("test-backend");
     expect(logs).not.toContain("hello");
+
+    for (const [example, reply] of [
+      ["openai-chat", "hi"],
+      ["anthropic-messages", "test"],
+    ]) {
+      const { stdout } = await execute(process.execPath, [`examples/${example}.ts`], {
+        env: { ...env, CLLM_URL: url, CLLM_MODEL: "cllm", CLLM_API_KEY: "test-gateway" },
+        timeout: 10000,
+      });
+
+      expect(stdout.trim()).toBe(reply);
+    }
+
     await fetch(url + "/__relay/shutdown", { method: "POST" });
     expect((await exit)[0]).toBe(0);
   } finally {
@@ -332,7 +348,7 @@ it.runIf(process.platform !== "win32")(
 
       await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
       await expect(
-        promisify(execFile)(process.execPath, ["dist/cli.js", "cache", "kg1"], {
+        execute(process.execPath, ["dist/cli.js", "cache", "kg1"], {
           env: { ...process.env, HOME: root, CLLM_ROOT: root, KAGGLE_KEY: "unrelated" },
           timeout: 12000,
         }),

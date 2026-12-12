@@ -1,7 +1,7 @@
 import { Config, Console, Effect, Predicate, FileSystem, Path, Redacted } from "effect";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
-import { parseDocument, stringify } from "yaml";
+import { isMap, isSeq, parseDocument, stringify } from "yaml";
 import { atomicWrite, Home, problem, type Settings } from "./config.js";
 import { array, object } from "./protocol.js";
 import { Schema as S } from "effect";
@@ -15,6 +15,7 @@ export const tools = [
   "cursor",
   "qwen-code",
   "aider",
+  "continue",
 ] as const;
 
 type Tool = (typeof tools)[number];
@@ -28,8 +29,11 @@ const paths = {
   cursor: ".cursor/mcp.json",
   "qwen-code": ".qwen/settings.json",
   aider: ".aider.conf.yml",
+  continue: ".continue/config.yaml",
 };
 
+const modelsOnly = new Set<Tool>(["aider", "qwen-code", "continue"]);
+const mcpOnly = new Set<Tool>(["agy", "gemini", "cursor"]);
 const command = { command: "cllm", args: ["mcp"] };
 export const mcpSnippet = { mcpServers: { cllm: command } };
 const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" } };
@@ -37,7 +41,13 @@ const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" 
 const update = (source: string, path: (string | number)[], value: S.Json | undefined) =>
   applyEdits(source, modify(source, path, value, format));
 
-function jsonConfig(tool: Tool, mcp: boolean, source: string, url: string, ctx: number) {
+function jsonConfig(
+  tool: Exclude<Tool, "continue">,
+  mcp: boolean,
+  source: string,
+  url: string,
+  ctx: number,
+) {
   const errors: ParseError[] = [];
   const text = source.trim() ? source : "{}\n";
   const root = S.decodeUnknownSync(S.JsonObject)(parse(text, errors, { allowTrailingComma: true }));
@@ -105,7 +115,54 @@ function jsonConfig(tool: Tool, mcp: boolean, source: string, url: string, ctx: 
   return update(text, [section, "cllm"], settings);
 }
 
-export function configure(tool: Tool, mcp: boolean, source: string, url: string, ctx: number) {
+function continueConfig(source: string, url: string) {
+  const doc = parseDocument(source);
+
+  if (doc.errors.length || (doc.contents && !isMap(doc.contents)))
+    throw Error("Invalid Continue YAML");
+
+  if (!doc.contents || (isMap(doc.contents) && !doc.contents.items.length)) {
+    doc.set("name", "cllm");
+    doc.set("version", "0.0.1");
+    doc.set("schema", "v1");
+  }
+
+  const models = doc.get("models");
+
+  if (doc.has("models") && !isSeq(models)) throw Error("Expected a list of models");
+
+  const entry = {
+    name: "cllm (cloud GPU)",
+    provider: "openai",
+    model: "cllm",
+    apiBase: url + "/v1",
+    apiKey: "sk-cllm-local",
+  };
+
+  if (isSeq(models)) {
+    for (const model of models.items) {
+      if (
+        !isMap(model) ||
+        model.get("provider") !== entry.provider ||
+        model.get("model") !== entry.model
+      )
+        continue;
+
+      if (model.get("apiBase") !== entry.apiBase)
+        throw Error("Continue already uses cllm with another API base");
+
+      return source;
+    }
+
+    models.add(doc.createNode(entry));
+  } else doc.set("models", [entry]);
+
+  return doc.toString({ lineWidth: 0 });
+}
+
+export function configure(tool: Tool, mcp: boolean, source: string, url: string, ctx = 131072) {
+  if (tool === "continue") return continueConfig(source, url);
+
   if (tool === "codex") {
     const current = parseToml(source);
     const group = mcp ? "mcp_servers" : "model_providers";
@@ -147,6 +204,33 @@ const read = Effect.fn("connect.read")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
 
   return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : null;
+});
+
+const readClient = Effect.fn("connect.readClient")(function* (
+  tool: Tool,
+  file: string,
+  mcp: boolean,
+  model: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const source = yield* read(file);
+
+  if (tool === "continue" && source === null) {
+    const dir = path.dirname(file);
+
+    if (!(yield* fs.exists(dir))) return yield* problem("Start Continue once before setup.");
+
+    if (yield* fs.exists(path.join(dir, "config.json")))
+      return yield* problem(
+        "Continue uses a legacy config.json. Create config.yaml in Continue first.",
+      );
+  }
+
+  const needsContext = !mcp && (tool === "opencode" || tool === "qwen-code");
+  const ctx = needsContext ? (yield* (yield* Home).catalog()).get(model)?.ctx : undefined;
+
+  return { source, ctx };
 });
 
 const save = Effect.fn("connect.save")(function* (
@@ -235,9 +319,9 @@ export const connect = Effect.fn("connect.tool")(function* (
       const file = yield* fileFor(id);
       const bin = id === "claude-code" ? "claude" : id === "qwen-code" ? "qwen" : id;
       const names = path.sep === "\\" ? [bin + ".exe", bin + ".cmd"] : [bin];
-      let installed = yield* fs.exists(file);
+      let installed = yield* fs.exists(id === "continue" ? path.dirname(file) : file);
 
-      if (!installed)
+      if (!installed && id !== "continue")
         for (const dir of dirs) {
           if (
             (yield* Effect.forEach(names, (name) => fs.exists(path.join(dir, name)))).some(Boolean)
@@ -247,11 +331,7 @@ export const connect = Effect.fn("connect.tool")(function* (
           }
         }
 
-      const mode = ["agy", "gemini", "cursor"].includes(id)
-        ? "--mcp"
-        : ["aider", "qwen-code"].includes(id)
-          ? "models"
-          : "models or --mcp";
+      const mode = mcpOnly.has(id) ? "--mcp" : modelsOnly.has(id) ? "models" : "models or --mcp";
 
       yield* Console.log(`${id.padEnd(13)} ${installed ? "detected" : "not installed"}  ${mode}`);
     }
@@ -264,11 +344,9 @@ export const connect = Effect.fn("connect.tool")(function* (
   if (tool === "claude-code" && !mcp)
     return yield* Console.log("The npm package includes claude-cllm. Run claude-cllm to use it.");
 
-  if (mcp && ["aider", "qwen-code"].includes(tool))
-    return yield* problem("This tool supports model setup only.");
+  if (mcp && modelsOnly.has(tool)) return yield* problem("This tool supports model setup only.");
 
-  if (!mcp && ["agy", "gemini", "cursor"].includes(tool))
-    return yield* problem("This tool requires --mcp.");
+  if (!mcp && mcpOnly.has(tool)) return yield* problem("This tool requires --mcp.");
   const file = yield* fileFor(tool);
   const envFile = path.join(home.home, ".qwen", ".env");
   const mode = mcp ? "mcp" : "models";
@@ -281,8 +359,7 @@ export const connect = Effect.fn("connect.tool")(function* (
     return yield* Console.log(`Restored ${file}`);
   }
 
-  const source = yield* read(file);
-  const ctx = (yield* home.catalog()).get(cfg.default_model)?.ctx ?? 131072;
+  const { source, ctx } = yield* readClient(tool, file, mcp, cfg.default_model);
 
   const replacement = yield* Effect.try({
     try: () => configure(tool, mcp, source ?? "", cfg.base, ctx),
