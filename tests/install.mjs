@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { parse, stringify } from "yaml";
 
 const base = mkdtempSync(join(tmpdir(), "cllm-install-"));
@@ -28,13 +29,18 @@ const npm = (...args) =>
 const installed = join(base, "node_modules", "@microck", "cllm");
 const cli = join(installed, "dist", "cli.js");
 
-const run = (...args) =>
-  execFileSync(process.execPath, [cli, ...args], {
+const execute = promisify(execFile);
+
+const run = async (...args) => {
+  const { stdout } = await execute(process.execPath, [cli, ...args], {
     cwd: base,
     env,
     encoding: "utf8",
     timeout: 30000,
-  }).trim();
+  });
+
+  return stdout.trim();
+};
 
 const get = (file) => readFileSync(join(root, file), "utf8");
 let daemon;
@@ -59,23 +65,23 @@ try {
   ])
     assert.ok(existsSync(join(installed, file)), file);
   assert.ok(!existsSync(join(installed, "gateway")));
-  assert.match(run("--help"), /ensure-serve/);
-  run("init", "--non-interactive", "--provider", "colab", "--colab-gpu", "T4", "--no-network");
+  assert.match(await run("--help"), /ensure-serve/);
+  await run("init", "--non-interactive", "--provider", "colab", "--colab-gpu", "T4", "--no-network");
   const config = parse(get("config.yaml"));
   assert.equal(config.accounts[0].gpu, "T4");
-  assert.equal(run("model", "validate-3b"), "validate-3b");
-  assert.equal(run("model"), "validate-3b");
-  assert.match(run("models"), /qwen3\.6-35b-abliterated/);
-  assert.match(run("speed", "validate-3b"), /tok\/s/);
-  run("connect", "opencode");
-  run("connect", "opencode", "--undo");
-  run("litellm-config");
+  assert.equal(await run("model", "validate-3b"), "validate-3b");
+  assert.equal(await run("model"), "validate-3b");
+  assert.match(await run("models"), /qwen3\.6-35b-abliterated/);
+  assert.match(await run("speed", "validate-3b"), /tok\/s/);
+  await run("connect", "opencode");
+  await run("connect", "opencode", "--undo");
+  await run("litellm-config");
   assert.equal(
     parse(get("litellm/config.yaml")).general_settings.master_key,
     config.gateway_api_key,
   );
-  run("install-service", "--print");
-  run("uninstall", "--dry-run");
+  await run("install-service", "--print");
+  await run("uninstall", "--dry-run");
   assert.equal(parse(get("config.yaml")).default_model, "validate-3b");
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
@@ -102,11 +108,11 @@ try {
   ]);
   assert.ok(!existsSync(other));
   assert.equal((await fetch(url + "/health")).status, 200);
-  assert.ok(!run("status", "--json").includes(config.gateway_api_key));
+  assert.ok(!(await run("status", "--json")).includes(config.gateway_api_key));
 
   const state = async () => (await fetch(url + "/admin/api/state")).json();
   assert.equal((await state()).supervising, false);
-  run("watch");
+  await run("watch");
   assert.equal((await state()).supervising, true);
 
   const noAccount = await fetch(url + "/v1/chat/completions", {
@@ -137,22 +143,23 @@ try {
       },
     };
 
-    const output = execFileSync(process.execPath, [cli, "mcp"], {
+    const request = execute(process.execPath, [cli, "mcp"], {
       env,
       cwd: base,
-      input: JSON.stringify(message) + "\n",
       encoding: "utf8",
       timeout: 10000,
     });
 
-    const worker = JSON.parse(JSON.parse(output).result.content[0].text);
+    request.child.stdin.end(JSON.stringify(message) + "\n");
+    const { stdout } = await request;
+    const worker = JSON.parse(JSON.parse(stdout).result.content[0].text);
     assert.equal(worker.status, "COMPLETED");
     assert.equal(worker.subagent_summary, "cllm-live");
     const detail = await fetch(url + "/admin/api/subagents/" + worker.subagent_id);
     assert.deepEqual(await detail.json(), worker);
   }
 
-  run("stop");
+  await run("stop");
   assert.equal((await exit)[0], 0);
   console.log("Installed package and isolated CLI workflow passed.");
 } finally {
