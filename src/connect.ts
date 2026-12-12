@@ -2,21 +2,9 @@ import { Config, Console, Effect, Predicate, FileSystem, Path, Redacted } from "
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { isMap, isSeq, parseDocument, stringify } from "yaml";
-import { atomicWrite, Home, problem, type Settings } from "./config.js";
+import { atomicWrite, tools, mcpSnippet, Home, problem, type Settings } from "./config.js";
 import { array, object } from "./protocol.js";
 import { Schema as S } from "effect";
-
-export const tools = [
-  "claude-code",
-  "opencode",
-  "agy",
-  "gemini",
-  "codex",
-  "cursor",
-  "qwen-code",
-  "aider",
-  "continue",
-] as const;
 
 type Tool = (typeof tools)[number];
 
@@ -34,8 +22,6 @@ const paths = {
 
 const modelsOnly = new Set<Tool>(["aider", "qwen-code", "continue"]);
 const mcpOnly = new Set<Tool>(["agy", "gemini", "cursor"]);
-const command = { command: "cllm", args: ["mcp"] };
-export const mcpSnippet = { mcpServers: { cllm: command } };
 const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: "\n" } };
 
 const update = (source: string, path: (string | number)[], value: S.Json | undefined) =>
@@ -88,7 +74,7 @@ function jsonConfig(
     gemini: { httpUrl: endpoint },
     cursor: { url: endpoint },
     "claude-code": { type: "http", url: endpoint },
-    agy: command,
+    agy: mcpSnippet.mcpServers.cllm,
   };
 
   const provider = {

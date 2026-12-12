@@ -1,4 +1,3 @@
-import { restoreClients } from "./connect.js";
 import { allowed } from "./scheduler.js";
 import { recover, kaggleEnv } from "./providers.js";
 import {
@@ -482,7 +481,11 @@ export const uninstall = Effect.fn("package.uninstall")(function* (opts: {
     yield* request({ cfg, path: "/__relay/shutdown", body: {} });
   } else if (cfg) yield* recover({ config: cfg });
 
-  if (!opts.keepConfig) yield* restoreClients();
+  if (!opts.keepConfig) {
+    const { restoreClients } = yield* Effect.promise(() => import("./connect.js"));
+    yield* restoreClients();
+  }
+
   yield* service({ print: false, uninstall: true, noStart: true });
 
   for (const file of files) yield* fs.remove(file, { force: true });

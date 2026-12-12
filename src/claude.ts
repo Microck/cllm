@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { Config, Effect, Stdio } from "effect";
 import { Home, compactAt, problem, outputBudget } from "./config.js";
 import { ensure, main, request } from "./runtime.js";

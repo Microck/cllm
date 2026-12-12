@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 (2026-12-12)
+
+- Local commands start faster and use less memory. On a shared Linux ARM64 host, median repeat `cllm model` time fell from 407 ms to 210 ms and peak memory fell from 80 MiB to 58 MiB compared with 0.9.0.
+- The gateway reached readiness in 472 ms, down from 637 ms on the same host. Resident memory after requests fell from 98 MiB to 90 MiB.
+- Both `cllm` and `claude-cllm` now use Node’s compile cache automatically. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
+
 ## 0.9.0 (2026-12-12)
 
 - The CLI and gateway start faster and use less memory. On a shared Linux ARM64 host, median `cllm model` startup fell from 1.73 s to 0.37 s and gateway resident memory fell from 185 MiB to 101 MiB compared with the previous TypeScript build.

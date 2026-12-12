@@ -1,7 +1,6 @@
 import { Config, Context, Effect, FileSystem, Layer, Path, Schema as S } from "effect";
 import { Hex } from "effect/encoding";
 import { SecureRandom } from "effect/crypto";
-import { parseDocument, stringify } from "yaml";
 import { homedir, platform } from "node:os";
 
 export class Problem extends S.TaggedError<Problem>()("Problem", {
@@ -21,6 +20,21 @@ const secret = S.optionalKey(S.RedactedFromValue(S.String));
 const positive = S.Int.check(S.isGreaterThan(0));
 const count = S.Int.check(S.isGreaterThanOrEqualTo(0));
 const Provider = S.Literals(["colab", "kaggle"]);
+
+export const tools = [
+  "claude-code",
+  "opencode",
+  "agy",
+  "gemini",
+  "codex",
+  "cursor",
+  "qwen-code",
+  "aider",
+  "continue",
+] as const;
+
+export const mcpSnippet = { mcpServers: { cllm: { command: "cllm", args: ["mcp"] } } };
+
 export const gpuNames = ["T4", "L4", "A100", "H100", "G4"] as const;
 export const gpuMemory = { T4: 15, L4: 22.5, A100: 40, H100: 80, G4: 96, "2xT4": 30 };
 
@@ -342,9 +356,11 @@ const makeHome = Effect.gen(function* () {
   const config = file("config.yaml"),
     models = file("models.yaml");
 
+  const yaml = Effect.promise(() => import("yaml"));
+
   const readYaml = Effect.fn("config.readYaml")(function* (filename: string) {
     const source = yield* fs.readFileString(filename);
-    const doc = parseDocument(source);
+    const doc = (yield* yaml).parseDocument(source);
 
     if (doc.errors.length)
       return yield* problem(
@@ -392,7 +408,7 @@ const makeHome = Effect.gen(function* () {
     if (backup && (yield* fs.exists(config))) yield* fs.copyFile(config, config + ".bak");
     yield* atomicWrite(
       config,
-      stringify({
+      (yield* yaml).stringify({
         accounts: [],
         default_model: defaults.kaggle,
         relay_host: "127.0.0.1",

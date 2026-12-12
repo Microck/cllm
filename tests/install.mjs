@@ -18,6 +18,10 @@ const env = {
   APPDATA: base,
   XDG_CONFIG_HOME: base,
   CLLM_ROOT: root,
+  TMPDIR: base,
+  TMP: base,
+  TEMP: base,
+  NODE_COMPILE_CACHE: undefined,
 };
 
 const npm = (...args) =>
@@ -31,10 +35,10 @@ const cli = join(installed, "dist", "cli.js");
 
 const execute = promisify(execFile);
 
-const run = async (...args) => {
+const runWith = async (environment, ...args) => {
   const { stdout } = await execute(process.execPath, [cli, ...args], {
     cwd: base,
-    env,
+    env: environment,
     encoding: "utf8",
     timeout: 30000,
   });
@@ -42,6 +46,7 @@ const run = async (...args) => {
   return stdout.trim();
 };
 
+const run = (...args) => runWith(env, ...args);
 const get = (file) => readFileSync(join(root, file), "utf8");
 let daemon;
 
@@ -65,7 +70,11 @@ try {
   ])
     assert.ok(existsSync(join(installed, file)), file);
   assert.ok(!existsSync(join(installed, "gateway")));
-  assert.match(await run("--help"), /ensure-serve/);
+  const help = await run("--help");
+  assert.match(help, /ensure-serve/);
+
+  assert.equal(await run("--help"), help);
+  assert.equal(await runWith({ ...env, NODE_DISABLE_COMPILE_CACHE: "1" }, "--help"), help);
   await run(
     "init",
     "--non-interactive",

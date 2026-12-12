@@ -1,6 +1,6 @@
 {
   "name": "@microck/cllm",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Serve open-weight models on Colab or Kaggle through a local OpenAI and Anthropic gateway",
   "license": "MIT",
   "repository": "github:Microck/cllm",
@@ -27,8 +27,7 @@
   "dependencies": {
     "jsonc-parser": "3.3.1",
     "sharp": "0.35.6",
-    "smol-toml": "1.9.1",
-    "yaml": "2.9.1"
+    "smol-toml": "1.9.1"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.20.0",
@@ -44,7 +43,8 @@
     "rolldown": "1.4.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "ws": "8.23.2"
+    "ws": "8.23.2",
+    "yaml": "2.9.1"
   },
   "engines": {
     "node": ">=22.19.0"

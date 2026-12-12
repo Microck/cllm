@@ -1,14 +1,10 @@
-#!/usr/bin/env node
 import { ConfigProvider, Layer, Console, Effect, Option, Schema as S } from "effect";
 import { Argument as A, Command as C, Flag as F } from "effect/cli";
-import { gpuNames, Home, problem, type Model, type Settings } from "./config.js";
-import { serve, serverLayer } from "./relay.js";
+import { gpuNames, tools, Home, problem, type Model, type Settings } from "./config.js";
 import { ensure, main, manage, request, showStatus, version } from "./runtime.js";
 import { accounts, cache, kstatus } from "./accounts.js";
 import { doctor, service, tunnel, uninstall, update } from "./operations.js";
 import { agentCommand, harnesses, stdio } from "./agents.js";
-import { connect, liteConfig, tools } from "./connect.js";
-import { addModel } from "./inspect.js";
 import { bench, speed } from "./speed.js";
 import { setup } from "./setup.js";
 import type { RequestBody } from "./runtime.js";
@@ -52,12 +48,20 @@ const configured = <T, E, R>(action: (cfg: Settings) => Effect.Effect<T, E, R>) 
     return yield* action(yield* home.load());
   });
 
-const server = (cfg: Settings, supervise: boolean, remote = false) => {
+const server = Effect.fn("cli.server")(function* (
+  cfg: Settings,
+  supervise: boolean,
+  remote = false,
+) {
+  const { serve, serverLayer } = yield* Effect.promise(() => import("./relay.js"));
   const relay = serve(supervise).pipe(Effect.provide(serverLayer(cfg)));
 
-  return Effect.scoped(remote || cfg.remote_enabled ? Effect.raceFirst(relay, tunnel(cfg)) : relay);
-};
+  return yield* Effect.scoped(
+    remote || cfg.remote_enabled ? Effect.raceFirst(relay, tunnel(cfg)) : relay,
+  );
+});
 
+const clients = Effect.promise(() => import("./connect.js"));
 const control = (cmd: RequestBody, wait = true) => configured((cfg) => manage(cfg, cmd, wait));
 
 const commands = [
@@ -127,11 +131,11 @@ const commands = [
       mcp: flag("mcp"),
       undo: flag("undo"),
     },
-    (o) => configured((c) => connect(c, o)),
+    (o) => Effect.flatMap(clients, ({ connect }) => configured((c) => connect(c, o))),
   ).pipe(describe("Configure a client or restore its backup")),
-  C.make("litellm-config", {}, () => configured(liteConfig)).pipe(
-    describe("Generate the optional LiteLLM configuration"),
-  ),
+  C.make("litellm-config", {}, () =>
+    Effect.flatMap(clients, ({ liteConfig }) => configured(liteConfig)),
+  ).pipe(describe("Generate the optional LiteLLM configuration")),
   C.make(
     "add",
     {
@@ -144,7 +148,13 @@ const commands = [
       dryRun: flag("dry-run"),
       force: flag("force"),
     },
-    (o) => configured((c) => addModel(c, o)),
+    (o) =>
+      configured((c) =>
+        Effect.flatMap(
+          Effect.promise(() => import("./inspect.js")),
+          ({ addModel }) => addModel(c, o),
+        ),
+      ),
   ).pipe(describe("Inspect a Hugging Face model and add it to the catalog")),
   C.make("speed", { key: arg("key") }, (o) =>
     configured((c) => speed(c, o.key ?? c.default_model)),

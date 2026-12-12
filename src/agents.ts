@@ -9,11 +9,10 @@ import {
   Stdio,
   Stream,
 } from "effect";
-import { atomicWrite, Home, problem, randomKey, type Settings } from "./config.js";
+import { atomicWrite, mcpSnippet, Home, problem, randomKey, type Settings } from "./config.js";
 import { array, type Json, object, readObject, string } from "./protocol.js";
 import { run } from "./process.js";
 import { ensure, request, version } from "./runtime.js";
-import { mcpSnippet } from "./connect.js";
 
 export const harnesses = [
   "claude-code",
