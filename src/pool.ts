@@ -1,4 +1,5 @@
 import {
+  Config,
   Context,
   Effect,
   FiberMap,
@@ -9,8 +10,9 @@ import {
   Schedule,
   Schema as S,
 } from "effect";
+import type { Redacted } from "effect";
 import { HttpClient, HttpClientRequest as Request } from "effect/http";
-import { Home, atomicWrite, compactAt, gpu, problem } from "./config.js";
+import { Home, atomicWrite, compactAt, gpu, problem, resolveHfToken } from "./config.js";
 import type { Model, Settings } from "./config.js";
 import {
   Demand,
@@ -28,7 +30,7 @@ import type { Json } from "./protocol.js";
 import type { Backend, Endpoint, History } from "./scheduler.js";
 import { healthy, hostKernel, recover } from "./providers.js";
 
-const HistoryFile = S.fromJsonString(
+export const HistoryFile = S.fromJsonString(
   S.Record(
     S.String,
     S.Struct({
@@ -42,11 +44,136 @@ const HistoryFile = S.fromJsonString(
 );
 
 export const Control = S.Struct({
-  action: S.Literals(["up", "down", "rotate", "scale", "watch"]),
+  action: S.Literals(["up", "down", "rotate", "scale", "watch", "reset"]),
   account: S.optionalKey(S.String),
   model: S.optionalKey(S.String),
   session: S.optionalKey(S.Int.check(S.isGreaterThan(0))),
   count: S.optionalKey(S.Int.check(S.isGreaterThanOrEqualTo(0))),
+});
+
+const repoPattern = /^[\w.-]+\/[\w.-]+$/;
+
+function hfRepos(model: Model) {
+  const repos = new Set<string>();
+
+  for (const repo of [model.hf, model.draft_hf, model.mmproj_repo]) {
+    if (repo && repoPattern.test(repo)) {
+      repos.add(repo);
+    }
+  }
+
+  return [...repos];
+}
+
+const checkRepoAccess = Effect.fn("pool.checkRepoAccess")(function* (
+  repo: string,
+  modelKey: string,
+  endpoint: string,
+  token: Redacted.Redacted<string> | undefined,
+) {
+  let req = Request.get(`${endpoint}/api/models/${repo}/auth-check`);
+
+  if (token) {
+    req = Request.bearerToken(req, token);
+  }
+
+  const check = Effect.gen(function* () {
+    const res = yield* HttpClient.execute(req).pipe(Effect.orElseSucceed(() => undefined));
+
+    if (!res) {
+      return;
+    }
+
+    yield* res.text.pipe(Effect.orElseSucceed(() => ""));
+
+    if (res.status === 401 || res.status === 403) {
+      return yield* problem(
+        token
+          ? `Hugging Face rejected hf_token for ${modelKey} (${repo}, HTTP ${res.status}). Check your token permissions or repo access.`
+          : `Model ${modelKey} (${repo}) is private or gated on Hugging Face (HTTP ${res.status}). Run 'cllm hf-token <token>' or 'cllm hf-token --from-cache'.`,
+        res.status === 403 ? 403 : 401,
+        "hf_auth_required",
+      );
+    }
+  });
+
+  yield* check.pipe(Effect.timeoutOption("10 seconds"));
+});
+
+const verifyModelAccess = Effect.fn("pool.verifyModelAccess")(function* (
+  model: Model,
+  cfg: Settings,
+) {
+  const repos = hfRepos(model);
+
+  if (!repos.length) {
+    return;
+  }
+
+  const endpoint = (
+    yield* Config.String("HF_ENDPOINT").pipe(Config.withDefault("https://huggingface.co"))
+  ).replace(/\/+$/, "");
+
+  const token = yield* resolveHfToken(cfg);
+
+  yield* Effect.forEach(repos, (repo) => checkRepoAccess(repo, model.key, endpoint, token), {
+    concurrency: 2,
+    discard: true,
+  });
+});
+
+function cooldownSummary(
+  cfg: Settings,
+  model: Model,
+  history: ReadonlyMap<string, History>,
+  now: number,
+  account?: string,
+) {
+  const provider = model.provider ?? cfg.runtime;
+  const parts: Array<string> = [];
+
+  for (const a of cfg.accounts) {
+    if (a.provider !== provider || !allowed(cfg, a) || (account && a.name !== account)) {
+      continue;
+    }
+
+    const left = (history.get(a.name)?.cooldown ?? 0) - now;
+
+    if (left > 0) {
+      parts.push(`${a.name} in cooldown for ${Math.ceil(left / 60)}m`);
+    }
+  }
+
+  return parts.join(", ");
+}
+
+export const clearSavedCooldown = Effect.fn("pool.clearSavedCooldown")(function* (account?: string) {
+  const home = yield* Home;
+  const fs = yield* FileSystem.FileSystem;
+  const historyPath = home.file("state", "quota.json");
+
+  if (!(yield* fs.exists(historyPath))) {
+    return [];
+  }
+
+  const saved = yield* S.decodeEffect(HistoryFile)(yield* fs.readFileString(historyPath));
+  const updated: Record<string, History> = {};
+  const cleared: Array<string> = [];
+
+  for (const [name, entry] of Object.entries(saved)) {
+    if ((!account || name === account) && (entry.cooldown > 0 || entry.failures > 0)) {
+      updated[name] = { ...entry, failures: 0, cooldown: 0 };
+      cleared.push(name);
+    } else {
+      updated[name] = entry;
+    }
+  }
+
+  if (cleared.length) {
+    yield* atomicWrite(historyPath, JSON.stringify(updated));
+  }
+
+  return cleared;
 });
 
 function contextFields(m: Model) {
@@ -159,6 +286,52 @@ export const makePool = Effect.gen(function* () {
     yield* Effect.forEach(group, (p) => FiberMap.remove(jobs, p.account.name), { concurrency: 3 });
   });
 
+  const writeHistory = (snapshot: ReadonlyMap<string, History>) =>
+    saveHistory.withPermits(1)(
+      Effect.suspend(() => atomicWrite(historyPath, JSON.stringify(Object.fromEntries(snapshot)))),
+    );
+
+  const persistHistory = writeHistory(history).pipe(
+    Effect.catch(() => Effect.logError("Could not save GPU usage")),
+  );
+
+  const clearCooldown = Effect.fn("pool.clearCooldown")(function* (
+    account?: string,
+    strict = false,
+  ) {
+    const next = new Map(history);
+    const cleared: Array<string> = [];
+
+    for (const [name, entry] of next) {
+      if ((!account || name === account) && (entry.cooldown > 0 || entry.failures > 0)) {
+        next.set(name, { ...entry, failures: 0, cooldown: 0 });
+        cleared.push(name);
+      }
+    }
+
+    if (!cleared.length) {
+      return cleared;
+    }
+
+    if (strict) {
+      yield* writeHistory(next);
+    }
+
+    for (const name of cleared) {
+      const updated = next.get(name);
+
+      if (updated) {
+        history.set(name, updated);
+      }
+    }
+
+    if (!strict) {
+      yield* persistHistory;
+    }
+
+    return cleared;
+  });
+
   const record = Effect.fn("pool.accountUsage")(function* (
     b: Backend,
     outcome: "failed" | "exhausted" | "stopped",
@@ -180,28 +353,19 @@ export const makePool = Effect.gen(function* () {
       startup: b.ready ? b.ready - b.started : (previous?.startup ?? 0),
     });
     pool.delete(b.account.name);
-    yield* saveHistory
-      .withPermits(1)(
-        Effect.suspend(() => atomicWrite(historyPath, JSON.stringify(Object.fromEntries(history)))),
-      )
-      .pipe(Effect.catch(() => Effect.logError("Could not save GPU usage")));
+    yield* persistHistory;
   });
 
   const launch = Effect.fn("pool.launch")(function* (
     model: Model,
     options: { account?: string; session?: number; replace?: string; manual: boolean },
   ) {
-    const now = nowSeconds();
     const count = model.runtime === "swarm" ? (model.stages ?? 1) : 1;
 
     if (model.runtime === "swarm" && (!config.swarm?.hub_url || !config.swarm.hub_key)) {
       return yield* problem(
         "Set swarm.hub_url and swarm.hub_key before launching a distributed model.",
       );
-    }
-
-    if (count > 1 && [...pool.values()].some((p) => p.stage !== undefined)) {
-      return yield* problem("A swarm is already running.", 409);
     }
 
     if (!available(model)) {
@@ -212,13 +376,25 @@ export const makePool = Effect.gen(function* () {
       );
     }
 
+    yield* verifyModelAccess(model, config);
+
+    if (count > 1 && [...pool.values()].some((p) => p.stage !== undefined)) {
+      return yield* problem("A swarm is already running.", 409);
+    }
+
+    const now = nowSeconds();
+
     const accounts = rankAccounts(config, model, pool, history, now)
       .filter((a) => !options.account || a.name === options.account)
       .slice(0, count);
 
     if (accounts.length !== count || pool.size + count > config.autoscale.max_backends) {
+      const cooling = cooldownSummary(config, model, history, now, options.account);
+
       return yield* problem(
-        `No free ${model.provider ?? config.runtime} capacity for ${model.key}. Check accounts, quota and autoscale limits.`,
+        cooling
+          ? `No free ${model.provider ?? config.runtime} capacity for ${model.key} (${cooling}; run cllm reset to clear).`
+          : `No free ${model.provider ?? config.runtime} capacity for ${model.key}. Check accounts, quota and autoscale limits.`,
         503,
         "capacity",
       );
@@ -294,6 +470,10 @@ export const makePool = Effect.gen(function* () {
       autoscale = true;
 
       return { supervising: true };
+    }
+
+    if (input.action === "reset") {
+      return { cleared: yield* clearCooldown(input.account, true) };
     }
 
     const targets = [...pool.values()].filter(
@@ -579,6 +759,8 @@ export const makePool = Effect.gen(function* () {
     [config, models] = yield* Effect.all([home.load(), home.catalog()], { concurrency: 2 });
     rows = catalogRows(models);
     lastRead = current;
+    // Config or catalog edits often fix the cause of prior launch failures (for example adding hf_token).
+    yield* clearCooldown();
   });
 
   function snapshot() {
@@ -648,6 +830,9 @@ export const makePool = Effect.gen(function* () {
         model: p.model_key,
         status: p.status,
       })),
+      cooldowns: [...history.entries()].flatMap(([account, h]) =>
+        h.cooldown > now ? [{ account, left_s: h.cooldown - now, failures: h.failures }] : [],
+      ),
       local_fallback: {
         enabled: !!lf,
         url: lf?.url ?? null,

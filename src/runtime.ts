@@ -1,4 +1,5 @@
 import { recover } from "./providers.js";
+import { clearSavedCooldown } from "./pool.js";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, Predicate, Layer, Schedule, Schema as S } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -150,8 +151,12 @@ export const showStatus = Effect.fn("gateway.status")(function* (cfg: Settings, 
 
   yield* Console.log("=== cllm status ===");
 
-  const { backends, pending } = yield* S.decodeUnknownEffect(
-    S.Struct({ backends: S.Array(S.JsonObject), pending: S.Array(S.JsonObject) }),
+  const { backends, pending, cooldowns } = yield* S.decodeUnknownEffect(
+    S.Struct({
+      backends: S.Array(S.JsonObject),
+      pending: S.Array(S.JsonObject),
+      cooldowns: S.optionalKey(S.Array(S.JsonObject)),
+    }),
   )(state);
 
   if (!backends.length && !pending.length) {
@@ -168,6 +173,12 @@ export const showStatus = Effect.fn("gateway.status")(function* (cfg: Settings, 
     yield* Console.log(`PENDING ${p.account}  ${p.model}  ${p.status}`);
   }
 
+  for (const c of cooldowns ?? []) {
+    yield* Console.log(
+      `COOLDOWN ${c.account}  ${Math.ceil(Number(c.left_s) / 60)}m left (${c.failures} failures; run cllm reset to clear)`,
+    );
+  }
+
   if (object(state.local_fallback).enabled) {
     yield* Console.log("Local fallback", object(state.local_fallback).up ? "up" : "unavailable");
   }
@@ -181,6 +192,12 @@ export const manage = Effect.fn("gateway.manage")(function* (
   if (input.action === "down" && !(yield* online(cfg))) {
     return yield* Console.log(
       JSON.stringify({ stopped: yield* recover({ config: cfg, name: string(input.account) }) }),
+    );
+  }
+
+  if (input.action === "reset" && !(yield* online(cfg))) {
+    return yield* Console.log(
+      JSON.stringify({ cleared: yield* clearSavedCooldown(string(input.account) || undefined) }),
     );
   }
 

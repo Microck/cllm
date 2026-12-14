@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { Server, IncomingMessage, ServerResponse } from "node:http";
 import { execFile, spawn } from "node:child_process";
 import { seal, topic } from "../src/worker/channel.js";
-import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -290,7 +290,7 @@ it.runIf(process.platform !== "win32")(
     await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
 
     const child = spawn(process.execPath, ["dist/cli.js", "serve"], {
-      env: { ...process.env, HOME: root, CLLM_ROOT: root },
+      env: { ...process.env, HOME: root, CLLM_ROOT: root, HF_ENDPOINT: origin },
       stdio: ["ignore", "pipe", "inherit"],
     });
 
@@ -404,4 +404,193 @@ it.runIf(process.platform !== "win32")(
     }
   },
   16_000,
+);
+
+it.runIf(process.platform !== "win32")(
+  "fails fast on private HF models, imports hf-token and clears cooldown on config edit or reset",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cllm-hf-"));
+    const hfHome = join(root, "hf-cache");
+    const bin = join(root, "colab.mjs");
+    await copyFile("tests/fixtures/provider.mjs", bin);
+    await chmod(bin, 0o700);
+    await mkdir(join(root, "state"), { recursive: true });
+    await mkdir(hfHome, { recursive: true });
+    await writeFile(join(hfHome, "token"), "hf_fixture_secret\n");
+
+    const hub = testServer(async (req, res) => {
+      if (req.url === "/api/models/private/model/auth-check") {
+        if (req.headers.authorization === "Bearer hf_fixture_secret") {
+          res.writeHead(200, { "content-type": "application/json" });
+
+          return res.end(JSON.stringify({ ok: true }));
+        }
+
+        res.writeHead(401, { "content-type": "application/json" });
+
+        return res.end(JSON.stringify({ error: "Invalid credentials" }));
+      }
+
+      if (req.url === "/api/models/public/model/auth-check") {
+        res.writeHead(200, { "content-type": "application/json" });
+
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
+      res.writeHead(404);
+
+      return res.end();
+    });
+
+    const ntfy = createServer((_req, res) => res.end());
+    const hfEndpoint = "http://127.0.0.1:" + (await listen(hub));
+    const ntfyOrigin = "http://127.0.0.1:" + (await listen(ntfy));
+    const socket = createServer();
+    const port = await listen(socket);
+    socket.close();
+
+    const models = {
+      models: {
+        "private-test": { hf: "private/model", file: "model.gguf", ctx: 4096 },
+        "public-test": { hf: "public/model", file: "model.gguf", ctx: 4096 },
+      },
+    };
+
+    const cfg = {
+      accounts: [{ name: "fixture", provider: "colab", gpu: "L4", colab_bin: bin }],
+      relay_port: port,
+      rendezvous_secret: "fixture-secret",
+      ntfy_server: ntfyOrigin,
+      default_model: "private-test",
+      autoscale: { enabled: false },
+    };
+
+    const future = Math.floor(Date.now() / 1000) + 2400;
+
+    await writeFile(join(root, "models.yaml"), JSON.stringify(models));
+    await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
+    await writeFile(
+      join(root, "state", "quota.json"),
+      JSON.stringify({
+        fixture: { week: 2972, spent: 0, failures: 2, startup: 0, cooldown: future },
+      }),
+    );
+
+    const { HF_TOKEN: _hf, ...baseEnv } = process.env;
+    const env = { ...baseEnv, HOME: root, CLLM_ROOT: root, HF_ENDPOINT: hfEndpoint, HF_HOME: hfHome };
+
+    const child = spawn(process.execPath, ["dist/cli.js", "serve"], {
+      env,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+
+    const exit = once(child, "exit");
+    const url = "http://127.0.0.1:" + port;
+
+    const control = (body: Record<string, string>) =>
+      fetch(url + "/__relay/control", {
+        method: "POST",
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(6000),
+      });
+
+    try {
+      await Promise.race([
+        once(child.stdout, "data"),
+        exit.then(() => {
+          throw Error("Gateway exited");
+        }),
+      ]);
+
+      // 1. Private model fails instantly with 401 before touching any GPU.
+      const denied = await control({ action: "up", model: "private-test" });
+      expect(denied.status).toBe(401);
+      expect(await denied.text()).toContain("cllm hf-token");
+      await expect(readFile(join(root, "actions"), "utf8")).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+
+      // 2. Public model reports the active cooldown in the error and status.
+      const blocked = await control({ action: "up", model: "public-test" });
+      expect(blocked.status).toBe(503);
+      expect(await blocked.text()).toContain("fixture in cooldown");
+
+      const st = await (await fetch(url + "/__relay/status")).json();
+      expect(st.cooldowns).toHaveLength(1);
+      expect(st.cooldowns[0].account).toBe("fixture");
+
+      // 3. Explicit reset clears cooldown via /__relay/control.
+      expect(await (await control({ action: "reset" })).json()).toEqual({ cleared: ["fixture"] });
+      expect((await (await fetch(url + "/__relay/status")).json()).cooldowns).toEqual([]);
+
+      // 4. Re-seed cooldown, then configure hf_token via CLI: config reload clears cooldown and launches.
+      await fetch(url + "/__relay/shutdown", { method: "POST" });
+      expect((await exit)[0]).toBe(0);
+
+      await writeFile(
+        join(root, "state", "quota.json"),
+        JSON.stringify({
+          fixture: { week: 2972, spent: 0, failures: 2, startup: 0, cooldown: future },
+        }),
+      );
+
+      const child2 = spawn(process.execPath, ["dist/cli.js", "serve"], {
+        env,
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+
+      const exit2 = once(child2, "exit");
+
+      try {
+        await Promise.race([
+          once(child2.stdout, "data"),
+          exit2.then(() => {
+            throw Error("Gateway 2 exited");
+          }),
+        ]);
+
+        const { stdout } = await execute(
+          process.execPath,
+          ["dist/cli.js", "hf-token", "--from-cache"],
+          { env, timeout: 10_000 },
+        );
+
+        expect(stdout).toContain("Saved hf_token");
+        expect(stdout).not.toContain("hf_fixture_secret");
+
+        const check = await execute(process.execPath, ["dist/cli.js", "hf-token"], {
+          env,
+          timeout: 10_000,
+        });
+
+        expect(check.stdout.trim()).toBe("hf_token: configured");
+
+        // Next launch reloads config.yaml, clears stale cooldown, passes HF preflight, and launches.
+        expect(await (await control({ action: "up", model: "private-test" })).json()).toEqual({
+          launched: ["fixture"],
+        });
+        expect(await (await control({ action: "down" })).json()).toEqual({ stopped: ["fixture"] });
+        await fetch(url + "/__relay/shutdown", { method: "POST" });
+        expect((await exit2)[0]).toBe(0);
+      } finally {
+        if (child2.exitCode === null) {
+          child2.kill();
+        }
+
+        await exit2;
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill();
+      }
+
+      await exit;
+      hub.closeAllConnections();
+      hub.close();
+      ntfy.closeAllConnections();
+      ntfy.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
 );
