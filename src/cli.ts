@@ -7,7 +7,7 @@ import { accounts, cache, kstatus } from "./accounts.js";
 import { doctor, service, tunnel, uninstall, update } from "./operations.js";
 import { agentCommand, harnesses, stdio } from "./agents.js";
 import { bench, speed } from "./speed.js";
-import { setup } from "./setup.js";
+import { configureHfToken, setup } from "./setup.js";
 import type { RequestBody } from "./runtime.js";
 
 const flag = (name: string) => F.Boolean(name).pipe(F.withDefault(false));
@@ -32,6 +32,7 @@ const init = C.make(
     force: flag("force"),
     nonInteractive: flag("non-interactive"),
     apiKey: optional(F.Redacted("api-key")),
+    hfToken: optional(F.Redacted("hf-token")),
     githubToken: optional(F.Redacted("github-token")),
     gistId: opt("gist-id"),
     gistUser: opt("gist-user"),
@@ -203,6 +204,18 @@ const commands = [
   C.make("down", { account }, (o) => control({ action: "down", ...o }, false)).pipe(
     describe("Stop all GPUs or one account"),
   ),
+  C.make("reset", { account }, (o) => control({ action: "reset", ...o }, false)).pipe(
+    describe("Clear account failure cooldowns"),
+  ),
+  C.make(
+    "hf-token",
+    {
+      token: A.Redacted("token").pipe(A.optional, A.map(Option.getOrUndefined)),
+      fromCache: flag("from-cache"),
+      clear: flag("clear"),
+    },
+    (o) => configured((c) => configureHfToken(c, o)),
+  ).pipe(describe("Set, import or clear the Hugging Face token")),
   C.make("scale", { count: A.Int("count"), model }, (o) => control({ action: "scale", ...o })).pipe(
     describe("Add backends until the pool reaches the requested size"),
   ),

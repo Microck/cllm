@@ -3,7 +3,7 @@ import { HttpClient, HttpClientRequest as Request } from "effect/http";
 import { gzipSync } from "node:zlib";
 import type { Job } from "./model.js";
 import { channelKey } from "./worker/channel.js";
-import { Home, gpu as accountGpu, problem, randomKey } from "./config.js";
+import { Home, gpu as accountGpu, problem, randomKey, resolveHfToken } from "./config.js";
 import type { Account, Model, Settings } from "./config.js";
 import { checked, run, start } from "./process.js";
 import { latest } from "./rendezvous.js";
@@ -101,6 +101,8 @@ export const renderKernel = Effect.fn("kernel.render")(function* (
     Redacted.value(key),
   );
 
+  const hfToken = yield* resolveHfToken(c);
+
   const job: Job = {
     ...m,
     ...workerSettings(plan),
@@ -111,7 +113,7 @@ export const renderKernel = Effect.fn("kernel.render")(function* (
     gist_id: gist ? c.gist_id : undefined,
     gist_token: gist && c.gist_token ? Redacted.value(c.gist_token) : "",
     workdir,
-    hf_token: c.hf_token ? Redacted.value(c.hf_token) : "",
+    hf_token: hfToken ? Redacted.value(hfToken) : "",
     model_hf: m.hf,
     model_key: m.key,
   };

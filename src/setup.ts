@@ -4,6 +4,7 @@ import {
   Console,
   Effect,
   FileSystem,
+  Option,
   Redacted,
   Schema as S,
   Stdio,
@@ -96,6 +97,7 @@ interface Setup {
   nonInteractive: boolean;
   noNetwork: boolean;
   apiKey?: Redacted.Redacted<string>;
+  hfToken?: Redacted.Redacted<string>;
   githubToken?: Redacted.Redacted<string>;
   gistId?: string;
   gistUser?: string;
@@ -188,6 +190,7 @@ export const setup = Effect.fn("config.setup")(function* (opts: Setup) {
 
   const { provider, accounts } = yield* selectAccounts(opts);
   const key = opts.apiKey ?? old?.gateway_api_key;
+  const hfToken = opts.hfToken ?? old?.hf_token;
 
   const settings: Partial<typeof Settings.Encoded> = {
     runtime: provider,
@@ -197,6 +200,10 @@ export const setup = Effect.fn("config.setup")(function* (opts: Setup) {
 
   if (key) {
     Object.assign(settings, { gateway_api_key: Redacted.value(key) });
+  }
+
+  if (hfToken) {
+    Object.assign(settings, { hf_token: Redacted.value(hfToken) });
   }
 
   if (old?.rendezvous_secret) {
@@ -220,4 +227,53 @@ export const setup = Effect.fn("config.setup")(function* (opts: Setup) {
 
   yield* home.initialize(settings, !!old);
   yield* Console.log(`Configured ${provider} in ${home.config}. Run cllm serve.`);
+});
+
+export const configureHfToken = Effect.fn("config.hfTokenCommand")(function* (
+  cfg: Settings,
+  opts: { token?: Redacted.Redacted<string>; fromCache: boolean; clear: boolean },
+) {
+  const home = yield* Home;
+
+  if (opts.clear) {
+    yield* home.edit([[["hf_token"], undefined]]);
+
+    return yield* Console.log(`Cleared hf_token in ${home.config}.`);
+  }
+
+  let value = opts.token ? Redacted.value(opts.token).trim() : "";
+
+  if (!value && opts.fromCache) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    const dir = home.expand(
+      yield* Config.String("HF_HOME").pipe(Config.withDefault("~/.cache/huggingface")),
+    );
+
+    const tokenFile = path.join(dir, "token");
+
+    if (yield* fs.exists(tokenFile)) {
+      value = (yield* fs.readFileString(tokenFile)).trim();
+    }
+
+    if (!value) {
+      const env = yield* Config.Redacted("HF_TOKEN").pipe(Config.option);
+
+      if (Option.isSome(env)) {
+        value = Redacted.value(env.value).trim();
+      }
+    }
+
+    if (!value) {
+      return yield* problem(`No Hugging Face token found in ${tokenFile} or HF_TOKEN.`);
+    }
+  }
+
+  if (!value) {
+    return yield* Console.log(cfg.hf_token ? "hf_token: configured" : "hf_token: not set");
+  }
+
+  yield* home.edit([[["hf_token"], value]]);
+  yield* Console.log(`Saved hf_token in ${home.config}.`);
 });

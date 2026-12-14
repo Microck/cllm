@@ -1,4 +1,4 @@
-import { Config, Context, Effect, FileSystem, Layer, Path, Schema as S } from "effect";
+import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema as S } from "effect";
 import { Hex } from "effect/encoding";
 import { SecureRandom } from "effect/crypto";
 import { homedir, platform } from "node:os";
@@ -276,6 +276,13 @@ export const resolveCatalog = Effect.fn("catalog.resolve")(function* (
 
 export type Catalog = ReadonlyMap<string, Model>;
 
+export const resolveHfToken = Effect.fn("config.hfToken")(function* (cfg: Settings) {
+  return (
+    cfg.hf_token ??
+    Option.getOrUndefined(yield* Config.Redacted("HF_TOKEN").pipe(Config.option))
+  );
+});
+
 export const randomKey = Effect.fn("config.randomKey")(function* (bytes: number = 32) {
   return Hex.encode(yield* (yield* SecureRandom.SecureRandom).randomBytes(bytes));
 });
@@ -364,7 +371,11 @@ const makeHome = Effect.fn("config.makeHome")(function* (rootOverride?: string) 
     const doc = yield* readYaml(filename);
 
     for (const [keys, value] of changes) {
-      doc.setIn(keys, value);
+      if (value === undefined) {
+        doc.deleteIn(keys);
+      } else {
+        doc.setIn(keys, value);
+      }
     }
 
     yield* atomicWrite(filename, doc.toString({ lineWidth: 0 }));
