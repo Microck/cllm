@@ -362,6 +362,66 @@ it.runIf(process.platform !== "win32")(
 );
 
 it.runIf(process.platform !== "win32")(
+  "forgets a Colab session that is gone but keeps one that may still be running",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "cllm-lost-"));
+
+    try {
+      // Colab answers every stop with "not found" and lists whatever RUNNING holds.
+      const bin = join(root, "colab.mjs");
+      await writeFile(
+        bin,
+        `#!/usr/bin/env node
+const [command, , name] = process.argv.slice(4);
+if (command === "sessions") {
+  console.log(process.env.RUNNING);
+} else {
+  console.error("[colab] Session '" + name + "' not found.");
+  process.exitCode = 1;
+}
+`,
+        { mode: 0o700 },
+      );
+
+      const socket = createServer();
+      const port = await listen(socket);
+      socket.close();
+
+      const cfg = {
+        accounts: [{ name: "fixture", provider: "colab", gpu: "T4", colab_bin: bin }],
+        relay_port: port,
+        rendezvous_secret: "fixture-secret",
+        default_model: "validate-3b",
+      };
+
+      await writeFile(join(root, "config.yaml"), JSON.stringify(cfg));
+      await mkdir(join(root, "state"));
+      const marker = join(root, "state", "fixture.session");
+      const lost = "cllm-fixture-aabbccdd";
+      await writeFile(marker, lost);
+
+      const down = (running: string) =>
+        execute(process.execPath, ["dist/cli.js", "down"], {
+          env: { ...process.env, HOME: root, CLLM_ROOT: root, RUNNING: running },
+          timeout: 12_000,
+        });
+
+      await expect(down("[?] gpu-t4-abc | Hardware: T4")).rejects.toMatchObject({
+        stderr: expect.stringContaining("running session without a name"),
+      });
+      expect(await readFile(marker, "utf8")).toBe(lost);
+
+      const { stdout } = await down("[other-job] gpu-l4-xyz | Hardware: L4");
+      expect(JSON.parse(stdout)).toEqual({ stopped: ["fixture"] });
+      await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.runIf(process.platform !== "win32")(
   "releases a failed Kaggle build with its exact private kernel ID",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "cllm-build-"));

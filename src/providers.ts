@@ -311,10 +311,33 @@ const release = Effect.fn("provider.release")(function* ({
       return yield* problem("Session does not match the Colab account.");
     }
 
-    yield* checked({
-      bin: account.colab_bin ?? "colab",
-      args: ["--auth", account.auth ?? "oauth2", "stop", "-s", ref],
-    }).pipe(Effect.timeout("30 seconds"));
+    const bin = account.colab_bin ?? "colab";
+    const auth = ["--auth", account.auth ?? "oauth2"];
+
+    const stop = yield* run({ bin, args: [...auth, "stop", "-s", ref] }).pipe(
+      Effect.timeout("30 seconds"),
+    );
+
+    if (stop.code !== 0) {
+      if (!stop.stderr.includes(`Session '${ref}' not found`)) {
+        return yield* problem(`colab stop exited with status ${stop.code}`, 502, "command_failed");
+      }
+
+      // Colab also reports "not found" when `colab new` was cut off after Google assigned the GPU
+      // but before the CLI saved its name. That GPU still bills and is listed as [?], so forget
+      // the session only when every running one has a name.
+      const running = yield* checked({ bin, args: [...auth, "sessions"] }).pipe(
+        Effect.timeout("30 seconds"),
+      );
+
+      if (running.includes("[?]")) {
+        return yield* problem(
+          `Colab has a running session without a name, which may be ${ref}. Check colab sessions and stop it with colab stop -s <endpoint>.`,
+          409,
+          "unnamed_session",
+        );
+      }
+    }
   } else {
     const slug = account.kernel_slug ?? config.kernel_slug ?? "cllm-server";
 
