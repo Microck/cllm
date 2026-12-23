@@ -330,7 +330,7 @@ it.runIf(process.platform !== "win32")(
       expect(await (await control("down")).json()).toEqual({ stopped: ["fixture"] });
       const log = (await readFile(join(root, "actions"), "utf8")).trim().split("\n");
       const name = log[0]?.split(" ")[1];
-      expect(log).toEqual(["new " + name, "ssh " + name, "stop " + name]);
+      expect(log).toEqual(["new " + name, "new " + name, "ssh " + name, "stop " + name]);
       await fetch(url + "/__relay/shutdown", { method: "POST" });
       expect((await exit)[0]).toBe(0);
       // A crashed relay leaves only the durable provider ID.
