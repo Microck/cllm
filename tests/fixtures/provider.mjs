@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
@@ -15,11 +15,21 @@ assert.equal(flag, "-s");
 
 assert.match(name, /^cllm-fixture-[0-9a-f]{8}$/);
 
-appendFileSync(join(root, "actions"), command + " " + name + "\n");
+const actions = join(root, "actions");
+const firstCall = !existsSync(actions);
+
+appendFileSync(actions, command + " " + name + "\n");
 
 switch (command) {
   case "new":
     assert.deepEqual(args, ["--gpu", "T4"]);
+
+    // Colab often has no GPU free on the first try, so refuse once to exercise the retry.
+    if (firstCall) {
+      console.error("Service unavailable");
+      process.exit(1);
+    }
+
     break;
   case "ssh": {
     assert.deepEqual(args.slice(2), ["--", "python3", "-u", "-"]);

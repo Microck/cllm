@@ -448,7 +448,7 @@ const colabSession = Effect.fn("colab.session")(function* (
   yield* allocate.pipe(
     Effect.retry({
       while: (e) => "code" in e && e.code === "capacity",
-      schedule: Schedule.spaced("30 seconds"),
+      schedule: Schedule.spaced("1 second"),
     }),
   );
 
