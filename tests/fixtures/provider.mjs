@@ -26,8 +26,7 @@ switch (command) {
 
     // Colab often has no GPU free on the first try, so refuse once to exercise the retry.
     if (firstCall) {
-      console.error("Service unavailable");
-      process.exit(1);
+      throw Error("Service unavailable");
     }
 
     break;
