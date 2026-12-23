@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3 (2026-12-23)
+
+- When Colab has no GPU free, cllm asks again after 1 second instead of 30.
+- `cllm down` clears a Colab session that has already ended, which previously blocked every later launch with "Cannot reserve". If Colab lists a running session without a name, cllm keeps its record and tells you what to check, because that GPU may still be using compute units.
+- Private and gated Hugging Face models fail before a GPU starts if your token is missing or refused. Set a token with `cllm hf-token`, or copy your Hugging Face login with `cllm hf-token --from-cache`.
+- `cllm reset` clears account cooldowns after failed launches. Editing `config.yaml` or `models.yaml` clears them too, and `cllm status` shows the accounts that are cooling down.
+
 ## 0.9.2 (2026-12-12)
 
 - Notebook workers now validate the job before starting a model. Malformed jobs produce a short error without printing the submitted credentials.

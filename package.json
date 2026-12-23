@@ -1,6 +1,6 @@
 {
   "name": "@microck/cllm",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Serve open-weight models on Colab or Kaggle through a local OpenAI and Anthropic gateway",
   "license": "MIT",
   "repository": "github:Microck/cllm",
